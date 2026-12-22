@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rada AI</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}
+body{background:#050507;color:#f0f2f5;display:flex;justify-content:center;padding:12px}
+.app{width:100%;max-width:440px;background:#0c0d10;border:1px solid #2a2d35;border-radius:16px;overflow:hidden}
+.top{background:linear-gradient(90deg,#5c0a0a,#8a1111,#5c0a0a);padding:10px 14px;font-weight:700;border-bottom:2px solid #8c6d23;display:flex;justify-content:space-between;align-items:center}
+select,input{background:#1a0505;color:#e5c158;border:1px solid #8c6d23;border-radius:6px;padding:5px 8px;font-weight:bold}
+.body{padding:12px;display:flex;flex-direction:column;gap:10px}
+.box{background:#14161b;border:1px solid #8c6d23;border-radius:10px;padding:10px}
+.row{display:flex;justify-content:space-between;align-items:center;font-size:12px}
+.bar{width:100%;height:6px;background:#262932;border-radius:4px;overflow:hidden;margin:6px 0}
+.fill{height:100%;background:#f1c40f;width:0%;transition:width 0.3s ease}
+.card{background:#14161b;border:1px solid #2b2e38;border-radius:12px;padding:12px}
+.act{font-size:28px;font-weight:900;color:#2ecc71}
+.act.sell{color:#ff4d4f}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.item{background:#111317;border:1px solid #8c6d23;border-radius:8px;padding:9px}
+.lbl{font-size:11px;color:#9aa0a6;margin-bottom:3px}
+.val{font-size:15px;font-weight:700}
+.g{color:#2ecc71}.r{color:#ff4d4f}.w{color:#fff}
+.sum{background:#181a14;border:1px solid #8c6d23;border-radius:8px;padding:10px;font-size:13px;line-height:1.4;margin-bottom:10px}
+ul{padding-left:16px;font-size:12.5px;line-height:1.5;color:#d1d5db;margin-bottom:10px}
+.btns{display:grid;grid-template-columns:1.2fr 1fr;gap:8px;margin-top:8px}
+button{padding:10px;border-radius:8px;font-weight:700;cursor:pointer;border:1px solid #d4af37;font-size:12px}
+.b-chart{background:#2b2310;color:#e5c158}
+.b-speak{background:#16181d;color:#fff}
+.b-scan{width:100%;margin-top:8px;background:#d4af37;color:#000;border:none;font-size:13px;font-weight:800}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <span>🎄 Rada AI</span>
+    <select id="sym">
+      <option value="XAUUSD" selected>XAU / USD (VÀNG)</option>
+      <option value="USOIL">USOIL (DẦU WTI)</option>
+      <option value="EURUSD">EUR / USD</option>
+      <option value="PAXGUSDT">PAXG / USDT</option>
+      <option value="BTCUSDT">BTC / USDT</option>
+      <option value="ETHUSDT">ETH / USDT</option>
+      <option value="SOLUSDT">SOL / USDT</option>
+    </select>
+  </div>
+  <div class="body">
+    <div class="box">
+      <div class="row" style="color:#e5c158;font-weight:700"><span>LƯỢT AI ASTRO HÔM NAY</span><span id="qTxt">0 / 100</span></div>
+      <div class="bar"><div class="fill" id="qBar"></div></div>
+      <div style="font-size:11.5px;color:#9aa0a6" id="qRem">Còn 100 lượt. Làm mới lúc 0:00 mỗi ngày.</div>
+    </div>
+    <div class="row" style="gap:6px">
+      <div style="color:#e5c158">Bù lệch sàn: <input id="off" type="number" step="0.1" value="0" style="width:60px"></div>
+      <div style="display:flex;gap:5px">
+        <button id="rBtn" style="background:#1f2430;color:#e5c158;padding:5px 8px">BẢN: CHUẨN</button>
+        <button id="mBtn" style="background:#8c6d23;color:#000;padding:5px 8px">NỘI BỘ: BẬT</button>
+      </div>
+    </div>
+    <div class="card">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
+        <div class="act" id="act">---</div>
+        <div style="font-size:11.5px;color:#9aa0a6;line-height:1.4">
+          <div>KHUNG M15 <b>SCALPING</b> · <span id="src">BỘ PHÂN TÍCH NỘI BỘ</span></div>
+          <div>LÚC <span id="tm">--:--:--</span> · GIÁ <b class="w" id="pr">---</b></div>
+        </div>
+      </div>
+      <div class="row" style="color:#9aa0a6"><span>ĐỘ TIN CẬY</span><b class="w" id="cf">--%</b></div>
+      <div class="bar"><div class="fill" id="cBar" style="background:#2ecc71;width:0%"></div></div>
+      <div class="grid">
+        <div class="item"><div class="lbl">VÙNG VÀO (ENTRY)</div><div class="val g" id="en">---</div></div>
+        <div class="item"><div class="lbl">CẮT LỖ (SL)</div><div class="val r" id="sl">---</div></div>
+        <div class="item"><div class="lbl">CHỐT LỜI 1</div><div class="val g" id="t1">---</div></div>
+        <div class="item"><div class="lbl">CHỐT LỜI 2</div><div class="val g" id="t2">---</div></div>
+        <div class="item"><div class="lbl">CHỐT LỜI 3</div><div class="val g" id="t3">---</div></div>
+        <div class="item"><div class="lbl">R:R (TP2)</div><div class="val w" id="rr">---</div></div>
+      </div>
+      <div class="sum" id="sum">Đang tải dữ liệu thị trường...</div>
+      <div class="lbl" style="font-weight:700">LÝ DO KỸ THUẬT</div>
+      <ul id="rs"></ul>
+      <div style="font-size:12px;color:#fbbf24;margin-bottom:8px">! Scalping cần theo dõi sát chênh lệch giá và phí.</div>
+      <div style="font-size:12px;color:#9aa0a6;border-top:1px dashed #2d313d;padding-top:8px" id="cn"><b>ĐIỀU KIỆN HỦY:</b> ---</div>
+      <div class="btns">
+        <button class="b-chart" id="cBtn">· ĐANG VẼ BIỂU ĐỒ</button>
+        <button class="b-speak" id="sBtn">ĐỌC KẾT QUẢ</button>
+      </div>
+      <button class="b-scan" id="goBtn">⚡ QUÉT DỮ LIỆU THỊ TRƯỜNG THẬT</button>
+    </div>
+  </div>
+</div>
+<script>
+var internal = true, useRMode = false, draw = true;
+var offEl = document.getElementById('off');
+if (localStorage.getItem('ro')) offEl.value = localStorage.getItem('ro');
+
+function getTodayVN() { return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }); }
+function getLocalQuota() {
+  var today = getTodayVN(), saved = null;
+  try { saved = JSON.parse(localStorage.getItem('astro_quota')); } catch (e) {}
+  if (!saved || saved.date !== today) { saved = { date: today, used: 0, max: 100 }; localStorage.setItem('astro_quota', JSON.stringify(saved)); }
+  return saved;
+}
+function renderQuota(q) {
+  var rem = Math.max(0, q.max - q.used);
+  document.getElementById('qTxt').innerText = q.used + ' / ' + q.max;
+  document.getElementById('qBar').style.width = Math.min(100, (q.used / q.max * 100)) + '%';
+  document.getElementById('qRem').innerText = 'Còn ' + rem + ' lượt. Làm mới lúc 0:00 mỗi ngày.';
+}
+renderQuota(getLocalQuota());
+
+function fNum(v, o, d) { return (Number(v) + o).toFixed(d); }
+
+function scan() {
+  var q = getLocalQuota();
+  if (!internal && q.used >= q.max) { document.getElementById('sum').innerText = 'Đã hết 100 lượt hôm nay!'; return; }
+  var btn = document.getElementById('goBtn'), sym = document.getElementById('sym').value, o = parseFloat(offEl.value) || 0;
+  localStorage.setItem('ro', o);
+  btn.innerText = '⏳ ĐANG PHÂN TÍCH...';
+
+  fetch(useRMode ? '/api/r-analyze' : '/api/analyze', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ symbol: sym, isInternal: internal, mode: useRMode ? 'R' : 'STD' })
+  })
+  .then(function(r) { return r.text().then(function(txt) { try { return { ok: r.ok, data: JSON.parse(txt) }; } catch (e) { return { ok: false, data: { error: 'Lỗi server (' + r.status + ')' } }; } }); })
+  .then(function(res) {
+    var d = res.data;
+    if (!res.ok) { document.getElementById('sum').innerText = d.error || 'Lỗi từ Server'; btn.innerText = '⚡ QUÉT DỮ LIỆU THỊ TRƯỜNG THẬT'; return; }
+    q = getLocalQuota(); q.used = Math.min(q.max, q.used + 1); localStorage.setItem('astro_quota', JSON.stringify(q)); renderQuota(q);
+
+    var dec = d.decimals || 2, isWait = d.isWait === true, dir = d.trendDir || d.action, buy = dir === 'MUA';
+    var actEl = document.getElementById('act');
+    actEl.innerText = d.action;
+    if (isWait) {
+      actEl.className = 'act';
+      actEl.style.color = '#fbbf24';
+      actEl.style.fontSize = '21px';
+    } else {
+      actEl.className = buy ? 'act' : 'act sell';
+      actEl.style.color = '';
+      actEl.style.fontSize = '28px';
+    }
+
+    document.getElementById('src').innerText = d.source; document.getElementById('tm').innerText = d.time;
+    document.getElementById('pr').innerText = fNum(d.price, o, dec);
+    document.getElementById('cf').innerText = d.confidence + '%';
+    document.getElementById('cBar').style.width = d.confidence + '%';
+    document.getElementById('cBar').style.background = isWait ? '#fbbf24' : (buy ? '#2ecc71' : '#ff4d4f');
+
+    var e1 = fNum(d.levels.entryLow, o, dec), e2 = fNum(d.levels.entryHigh, o, dec), sl = fNum(d.levels.sl, o, dec);
+    var t1 = fNum(d.levels.tp1, o, dec), t2 = fNum(d.levels.tp2, o, dec), t3 = fNum(d.levels.tp3, o, dec);
+    document.getElementById('en').innerText = e1 + ' – ' + e2; document.getElementById('en').className = 'val ' + (buy ? 'g' : 'r');
+    document.getElementById('sl').innerText = sl; document.getElementById('t1').innerText = t1;
+    document.getElementById('t2').innerText = t2; document.getElementById('t3').innerText = t3;
+    document.getElementById('rr').innerText = d.levels.rr;
+
+    document.getElementById('sum').innerText = isWait
+      ? '[R-PRO] Thị trường (' + sym + ') đang Sideway hoặc lệch pha 3 khung — KHUYẾN NGHỊ ĐỨNG NGOÀI. Nếu canh Limit theo hướng ' + dir + ': vùng ' + e1 + '–' + e2 + ', SL ' + sl + '.'
+      : 'Kiểu SCALPING (' + sym + '): ưu tiên ' + dir + '. Vào vùng ' + e1 + '–' + e2 + ', SL ' + sl + ', TP1 ' + t1 + ', TP2 ' + t2 + '.';
+    document.getElementById('cn').innerHTML = '<b>ĐIỀU KIỆN HỦY:</b> Nến đóng ' + (buy ? 'dưới ' : 'trên ') + sl + ' thì thoát lệnh.';
+    document.getElementById('rs').innerHTML = d.reasons.map(function(x) { return '<li>' + x + '</li>'; }).join('');
+    btn.innerText = '⚡ QUÉT DỮ LIỆU THỊ TRƯỜNG THẬT';
+  })
+  .catch(function(err) { document.getElementById('sum').innerText = 'Lỗi kết nối: ' + err.message; btn.innerText = '⚡ QUÉT DỮ LIỆU THỊ TRƯỜNG THẬT'; });
+}
+
+document.getElementById('goBtn').onclick = scan;
+document.getElementById('sym').onchange = scan;
+offEl.onchange = scan;
+document.getElementById('rBtn').onclick = function() { useRMode = !useRMode; this.style.background = useRMode ? '#8a1111' : '#1f242d'; this.innerText = useRMode ? 'BẢN: R-PRO' : 'BẢN: CHUẨN'; scan(); };
+document.getElementById('mBtn').onclick = function() { internal = !internal; this.style.background = internal ? '#8c6d23' : '#1f242d'; this.style.color = internal ? '#000' : '#e5c158'; this.innerText = internal ? 'NỘI BỘ: BẬT' : 'NỘI BỘ: TẮT'; };
+document.getElementById('cBtn').onclick = function() { draw = !draw; this.innerText = draw ? '· ĐANG VẼ BIỂU ĐỒ' : 'VẼ LÊN BIỂU ĐỒ'; };
+document.getElementById('sBtn').onclick = function() { if (!('speechSynthesis' in window)) return; window.speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(document.getElementById('sum').innerText); u.lang = 'vi-VN'; window.speechSynthesis.speak(u); };
+scan();
+</script>
+</body>
+</html>
