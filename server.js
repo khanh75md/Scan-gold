@@ -51,17 +51,24 @@ async function fetchCandles(symbol, tf, limit) {
     return r.data.data.slice(0, limit).reverse().map(function(x) { return { open: parseFloat(x.at(1)), high: parseFloat(x.at(3)), low: parseFloat(x.at(4)), close: parseFloat(x.at(2)) }; });
 }
 
-function emaArr(p, n) { const k = 2 / (n + 1), out = new Array(p.at(0)); for (let i = 1; i < p.length; i++) out.push(p.at(i) * k + out.at(-1) * (1 - k)); return out; }
-function ema(p, n) { return emaArr(p, n).at(-1); }
+function emaArr(p, n) {
+    const out = new Array();
+    if (!p || p.length === 0) return out;
+    const k = 2 / (n + 1);
+    out.push(p.at(0));
+    for (let i = 1; i < p.length; i++) out.push(p.at(i) * k + out.at(-1) * (1 - k));
+    return out;
+}
+function ema(p, n) { const arr = emaArr(p, n); return arr.length > 0 ? arr.at(-1) : 0; }
 function macdHist(p) {
-    if (p.length < 35) return { hist: 0, growing: true };
+    if (!p || p.length < 35) return { hist: 0, growing: true };
     const e12 = emaArr(p, 12), e26 = emaArr(p, 26), line = new Array();
     for (let i = 0; i < p.length; i++) line.push(e12.at(i) - e26.at(i));
     const sig = emaArr(line, 9), hNow = line.at(-1) - sig.at(-1), hPrev = line.at(-2) - sig.at(-2);
     return { hist: hNow, growing: Math.abs(hNow) >= Math.abs(hPrev) };
 }
 function detectPattern(c, isBuy) {
-    if (c.length < 3) return '';
+    if (!c || c.length < 3) return '';
     const last = c.at(-2), prev = c.at(-3), body = Math.abs(last.close - last.open) || 0.0001;
     const upperWick = last.high - Math.max(last.open, last.close), lowerWick = Math.min(last.open, last.close) - last.low;
     if (isBuy && lowerWick > body * 1.6 && upperWick < body * 0.8) return 'Pinbar rút chân tăng M5';
@@ -70,14 +77,19 @@ function detectPattern(c, isBuy) {
     if (!isBuy && last.close < last.open && prev.close > prev.open && last.close < prev.open) return 'Nến nhấn chìm giảm (Bearish Engulfing)';
     return '';
 }
-function rsi(p, n) { n = n || 14; if (p.length <= n) return 50; let g = 0, l = 0; for (let i = 1; i <= n; i++) { const d = p.at(i) - p.at(i - 1); if (d >= 0) g += d; else l -= d; } g /= n; l /= n; for (let i = n + 1; i < p.length; i++) { const d = p.at(i) - p.at(i - 1); g = (g * (n - 1) + (d > 0 ? d : 0)) / n; l = (l * (n - 1) + (d < 0 ? -d : 0)) / n; } return l === 0 ? 100 : Math.round(100 - (100 / (1 + g / l))); }
-function atr(c, n) { n = n || 14; let s = 0; for (let i = c.length - n; i < c.length; i++) { const cur = c.at(i), prev = c.at(i - 1); s += Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close)); } return s / n; }
-function adx(c, n) { n = n || 14; if (c.length < n * 2) return 22; let pDM = 0, mDM = 0, tr = 0; for (let i = c.length - n; i < c.length; i++) { const cur = c.at(i), prev = c.at(i - 1), up = cur.high - prev.high, dn = prev.low - cur.low; pDM += (up > dn && up > 0) ? up : 0; mDM += (dn > up && dn > 0) ? dn : 0; tr += Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close)); } if (tr === 0) return 20; const pDI = (pDM / tr) * 100, mDI = (mDM / tr) * 100; return Math.round((Math.abs(pDI - mDI) / (pDI + mDI || 1)) * 100); }
+function rsi(p, n) { n = n || 14; if (!p || p.length <= n) return 50; let g = 0, l = 0; for (let i = 1; i <= n; i++) { const d = p.at(i) - p.at(i - 1); if (d >= 0) g += d; else l -= d; } g /= n; l /= n; for (let i = n + 1; i < p.length; i++) { const d = p.at(i) - p.at(i - 1); g = (g * (n - 1) + (d > 0 ? d : 0)) / n; l = (l * (n - 1) + (d < 0 ? -d : 0)) / n; } return l === 0 ? 100 : Math.round(100 - (100 / (1 + g / l))); }
+function atr(c, n) { n = n || 14; if (!c || c.length <= n) return 0; let s = 0; for (let i = c.length - n; i < c.length; i++) { const cur = c.at(i), prev = c.at(i - 1); s += Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close)); } return s / n; }
+function adx(c, n) { n = n || 14; if (!c || c.length < n * 2) return 22; let pDM = 0, mDM = 0, tr = 0; for (let i = c.length - n; i < c.length; i++) { const cur = c.at(i), prev = c.at(i - 1), up = cur.high - prev.high, dn = prev.low - cur.low; pDM += (up > dn && up > 0) ? up : 0; mDM += (dn > up && dn > 0) ? dn : 0; tr += Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close)); } if (tr === 0) return 20; const pDI = (pDM / tr) * 100, mDI = (mDM / tr) * 100; return Math.round((Math.abs(pDI - mDI) / (pDI + mDI || 1)) * 100); }
 
 async function processAnalyze(req, res, forceR) {
     const symbol = (req.body && req.body.symbol) ? req.body.symbol : 'XAUUSD', isR = forceR || (req.body && req.body.mode === 'R');
     try {
-        const all = await Promise.all(new Array(fetchCandles(symbol, 'M5', 150), fetchCandles(symbol, 'M15', 220), fetchCandles(symbol, 'H1', 220), fetchCandles(symbol, 'H4', 80)));
+        const tasks = new Array();
+        tasks.push(fetchCandles(symbol, 'M5', 150));
+        tasks.push(fetchCandles(symbol, 'M15', 220));
+        tasks.push(fetchCandles(symbol, 'H1', 220));
+        tasks.push(fetchCandles(symbol, 'H4', 80));
+        const all = await Promise.all(tasks);
         const m5 = all.at(0), m15 = all.at(1), h1 = all.at(2), h4 = all.at(3);
         const c5 = m5.map(function(x) { return x.close; }), c15 = m15.map(function(x) { return x.close; }), c1h = h1.map(function(x) { return x.close; }), c4h = h4.map(function(x) { return x.close; });
         const pr = c5.at(-1), session = getSessionInfoVN(isR), isGold = (symbol === 'XAUUSD' || symbol === 'PAXGUSDT');
@@ -98,7 +110,10 @@ async function processAnalyze(req, res, forceR) {
         const rr = risk > 0 ? (Math.abs(t2 - mid) / risk).toFixed(1) : '1.8', okH4 = (isBuy && up4h) || (!isBuy && !up4h);
         const statusNote = isSideway ? 'CẢNH BÁO SIDEWAY (ADX M15: ' + adxVal15 + '): Biên độ hẹp, dễ quét 2 đầu — đứng ngoài quan sát.' : (!ok200 ? 'CẢNH BÁO EMA 200: Giá đang ngược xu hướng lớn EMA200 — rủi ro hồi giả, đứng ngoài hoặc chốt non.' : (!triggerReady ? 'CHỜ NHỊP ĐỒNG THUẬN: Khung M5/M15/H1 chưa đồng pha — đứng ngoài hoặc canh Limit vùng Entry.' : 'XÁC NHẬN FULL GIÁP (ADX ' + adxVal15 + ' + EMA200): Đủ điều kiện vào chiều ' + (isBuy ? 'MUA.' : 'BÁN.')));
         const paNote = 'EMA200: ' + (ok200 ? 'THUẬN CÁ MẬP' : 'NGƯỢC EMA200') + ' | MACD M15: ' + (okMacd ? (mc15.growing ? 'TĂNG TỐC' : 'GIẢM TỐC') : 'LỆCH PHA') + (pat ? ' | Nến: ' + pat + '.' : '.');
-        res.json({ symbol: symbol, action: isWait ? 'CHỜ / ĐỨNG NGOÀI' : (isBuy ? 'MUA' : 'BÁN'), trendDir: isBuy ? 'MUA' : 'BÁN', isWait: isWait, source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : (isGold ? 'RADAR + SNIPER PRO' : 'RADAR ĐA KHUNG'), time: new Date().toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }), price: pr, decimals: dec, confidence: conf, levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr }, reasons: new Array(session.note, statusNote, paNote, 'EMA Đa khung: M5 ' + (up5 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal5 + ') | M15 ' + (up15 ? 'TĂNG' : 'GIẢM') + ' | H1 ' + (up1h ? 'TĂNG' : 'GIẢM') + ' | H4 ' + (okH4 ? 'THUẬN.' : 'NGƯỢC.')), quota: quotaState });
+        const reasonArr = new Array();
+        reasonArr.push(session.note); reasonArr.push(statusNote); reasonArr.push(paNote);
+        reasonArr.push('EMA Đa khung: M5 ' + (up5 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal5 + ') | M15 ' + (up15 ? 'TĂNG' : 'GIẢM') + ' | H1 ' + (up1h ? 'TĂNG' : 'GIẢM') + ' | H4 ' + (okH4 ? 'THUẬN.' : 'NGƯỢC.'));
+        res.json({ symbol: symbol, action: isWait ? 'CHỜ / ĐỨNG NGOÀI' : (isBuy ? 'MUA' : 'BÁN'), trendDir: isBuy ? 'MUA' : 'BÁN', isWait: isWait, source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : (isGold ? 'RADAR + SNIPER PRO' : 'RADAR ĐA KHUNG'), time: new Date().toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }), price: pr, decimals: dec, confidence: conf, levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr }, reasons: reasonArr, quota: quotaState });
     } catch (e) { res.status(500).json({ error: 'Lỗi API: ' + e.message }); }
 }
 
@@ -107,3 +122,4 @@ app.post('/api/analyze', function(req, res) { return processAnalyze(req, res, fa
 app.post('/api/r-analyze', function(req, res) { return processAnalyze(req, res, true); });
 if (require.main === module) app.listen(PORT);
 module.exports = app;
+
