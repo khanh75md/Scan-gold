@@ -132,7 +132,7 @@ async function processAnalyze(req, res, forceR) {
         const reasonArr = new Array();
         reasonArr.push(session.note); reasonArr.push(statusNote); reasonArr.push(whaleNote); reasonArr.push(paNote);
         reasonArr.push('EMA Đa khung: M5 ' + (up5 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal5 + ') | M15 ' + (up15 ? 'TĂNG' : 'GIẢM') + ' | H1 ' + (up1h ? 'TĂNG' : 'GIẢM') + ' | H4 ' + (okH4 ? 'THUẬN.' : 'NGƯỢC.'));
-        res.json({ symbol: symbol, action: isWait ? 'ĐỨNG NGOÀI' : (isBuy ? 'MUA' : 'BÁN'), trendDir: isBuy ? 'MUA' : 'BÁN', isWait: isWait, source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : (isGold ? 'RADAR + SNIPER PRO' : 'RADAR ĐA KHUNG'), time: new Date().toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }), price: pr, decimals: dec, confidence: conf, levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr }, reasons: reasonArr, quota: quotaState });
+        res.json({ symbol: symbol, action: isWait ? 'CHỜ' : (isBuy ? 'MUA' : 'BÁN'), trendDir: isBuy ? 'MUA' : 'BÁN', isWait: isWait, source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : (isGold ? 'RADAR + SNIPER PRO' : 'RADAR ĐA KHUNG'), time: new Date().toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }), price: pr, decimals: dec, confidence: conf, levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr }, reasons: reasonArr, quota: quotaState });
     } catch (e) { res.status(500).json({ error: 'Lỗi API: ' + e.message }); }
 }
 
