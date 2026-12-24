@@ -117,10 +117,7 @@ async function processAnalyze(req, res, forceR) {
     const symbol = (req.body && req.body.symbol) ? req.body.symbol : 'XAUUSD', isR = forceR || (req.body && req.body.mode === 'R');
     try {
         const result = await runAnalysis(symbol, isR);
-        if (isR) {
-            const dStatus = await sendDiscordAlert(result, false);
-            if (dStatus && !dStatus.sent) result.reasons.push('⚠️ Discord chưa gửi: ' + dStatus.reason);
-        }
+    
         res.json(result);
     } catch (e) { res.status(500).json({ error: 'Lỗi API: ' + e.message }); }
 }
