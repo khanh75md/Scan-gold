@@ -14,17 +14,24 @@ app.use(express.static(path.join(process.cwd(), 'public')));
 let quotaState = { date: new Date().toDateString(), used: 0, max: 100 };
 let lastSentMap = new Map();
 
+function getTimeFullVN() {
+    const now = new Date();
+    return now.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' · ' + now.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+}
+
 async function sendDiscordAlert(data, isCron) {
     try {
-        if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0 || data.isWait) return;
-        if (isCron && data.confidence < 65) return;
+        if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return { sent: false, reason: 'Chưa gắn link Webhook Discord' };
+        if (data.isWait) return { sent: false, reason: 'Thị trường đang ĐỨNG NGOÀI' };
+        if (isCron && data.confidence < 60) return { sent: false, reason: 'Độ tin cậy dưới 60%' };
         const key = data.symbol + '_' + data.action, now = Date.now(), prev = lastSentMap.get(key) || 0;
-        if (now - prev < 30 * 60 * 1000) return;
+        if (isCron && (now - prev < 30 * 60 * 1000)) return { sent: false, reason: 'Đã báo trong 30p qua' };
         lastSentMap.set(key, now);
         const isBuy = data.action === 'MUA';
-        const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Lý do:** ' + data.reasons.at(1) + '\n⏰ *Lúc ' + data.time + '*';
+        const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n⏰ *Báo lúc ' + data.time + '*';
         await axios.post(DISCORD_WEBHOOK, { content: msg });
-    } catch (e) {}
+        return { sent: true };
+    } catch (e) { return { sent: false, reason: e.message }; }
 }
 
 function getSessionInfoVN(isR) {
@@ -66,7 +73,6 @@ async function fetchCandles(symbol, tf, limit) {
     const r = await axios.get(u.toString(), { timeout: 6000 });
     return r.data.data.slice(0, limit).reverse().map(function(x) { return { open: parseFloat(x.at(1)), high: parseFloat(x.at(3)), low: parseFloat(x.at(4)), close: parseFloat(x.at(2)), vol: parseFloat(x.at(5) || 0) }; });
 }
-
 function emaArr(p, n) { const out = new Array(); if (!p || p.length === 0) return out; const k = 2 / (n + 1); out.push(p.at(0)); for (let i = 1; i < p.length; i++) out.push(p.at(i) * k + out.at(-1) * (1 - k)); return out; }
 function ema(p, n) { const a = emaArr(p, n); return a.length > 0 ? a.at(-1) : 0; }
 function macdHist(p) { if (!p || p.length < 35) return { hist: 0, growing: true }; const e12 = emaArr(p, 12), e26 = emaArr(p, 26), l = new Array(); for (let i = 0; i < p.length; i++) l.push(e12.at(i) - e26.at(i)); const s = emaArr(l, 9), h1 = l.at(-1) - s.at(-1), h2 = l.at(-2) - s.at(-2); return { hist: h1, growing: Math.abs(h1) >= Math.abs(h2) }; }
@@ -82,32 +88,39 @@ async function runAnalysis(symbol, isR) {
     const all = await Promise.all(tasks), m5 = all.at(0), m15 = all.at(1), h1 = all.at(2), h4 = all.at(3);
     const c5 = m5.map(function(x) { return x.close; }), c15 = m15.map(function(x) { return x.close; }), c1h = h1.map(function(x) { return x.close; }), c4h = h4.map(function(x) { return x.close; });
     const pr = c5.at(-1), session = getSessionInfoVN(isR), isGold = (symbol === 'XAUUSD' || symbol === 'PAXGUSDT');
-    const up5 = ema(c5, 20) > ema(c5, 50) && pr >= ema(c5, 50), up15 = isR ? (ema(c15, 20) > ema(c15, 50) && pr >= ema(c15, 50)) : (ema(c15, 20) > ema(c15, 50)), up1h = ema(c1h, 20) > ema(c1h, 50), up4h = pr > ema(c4h, 20);
+    const up5 = ema(c5, 20) > ema(c5, 50) && pr >= ema(c5, 50), up15 = ema(c15, 20) > ema(c15, 50), up1h = ema(c1h, 20) > ema(c1h, 50), up4h = pr > ema(c4h, 20);
     const above200_15 = pr > ema(c15, 200), above200_1h = pr > ema(c1h, 200);
     const mc15 = macdHist(c15), rVal5 = rsi(c5, 14), rVal15 = rsi(c15, 14), adxVal15 = adx(m15, 14), a5 = atr(m5, 14) || pr * 0.001, a15 = atr(m15, 14) || pr * 0.002;
     const isBuy = isGold ? up15 : up5, ok200 = (isBuy === above200_15) && (isBuy === above200_1h), okMacd = isBuy ? mc15.hist > 0 : mc15.hist < 0;
     const whale15 = checkWhale(m15, isBuy), whale60 = checkWhale(h1, isBuy), dowOk = checkDow(m15, isBuy), pat = detectPattern(m5, isBuy);
-    const triggerReady = isR ? ((up5 === up15) && (up15 === up1h) && ok200 && dowOk) : (isGold ? (up5 === up15) : true);
-    const isOver = isBuy ? (rVal5 >= 72 || rVal15 >= 75) : (rVal5 <= 28 || rVal15 <= 25), isSideway = adxVal15 < 20;
-    const isWait = isR && (isSideway || !triggerReady || session.name === 'GIAO PHIÊN');
-    const conf = Math.max(40, Math.min((isR ? 48 : 54) + (triggerReady ? 14 : -6) + (ok200 ? 9 : -8) + (dowOk ? 6 : -5) + (whale15 ? 4 : 0) + (whale60 ? 4 : 0) + (okMacd ? 5 : -3) + (pat ? 5 : 0) + (isBuy === up4h ? 5 : 0) + (isSideway ? -12 : 4) + (isOver ? -8 : 0), 96));
-    const dec = symbol === 'EURUSD' ? 5 : (pr < 10 ? 4 : 2), baseAtr = isGold ? (a15 * 0.68 * session.atrMult) : (a5 * session.atrMult), pull = (isOver || !triggerReady) ? 0.65 : 0.35;
+    const coreTrendOk = (up15 === up1h) && ok200;
+    const isOver = isBuy ? (rVal5 >= 72 || rVal15 >= 75) : (rVal5 <= 28 || rVal15 <= 25), isSideway = adxVal15 < 19;
+    const isWait = isR && (isSideway || !coreTrendOk || session.name === 'GIAO PHIÊN');
+    const conf = Math.max(40, Math.min((isR ? 50 : 54) + (coreTrendOk ? 15 : -6) + (up5 === up15 ? 6 : 0) + (dowOk ? 6 : -3) + (whale15 ? 4 : 0) + (whale60 ? 4 : 0) + (okMacd ? 5 : -3) + (pat ? 5 : 0) + (isBuy === up4h ? 5 : 0) + (isSideway ? -12 : 4) + (isOver ? -8 : 0), 96));
+    const dec = symbol === 'EURUSD' ? 5 : (pr < 10 ? 4 : 2), baseAtr = isGold ? (a15 * 0.68 * session.atrMult) : (a5 * session.atrMult), pull = (isOver || up5 !== up15) ? 0.65 : 0.35;
     const e1 = +(isBuy ? pr - baseAtr * pull : pr - baseAtr * 0.12).toFixed(dec), e2 = +(isBuy ? pr + baseAtr * 0.12 : pr + baseAtr * pull).toFixed(dec), mid = (e1 + e2) / 2;
     const sl = +(isBuy ? e1 - baseAtr * 2.0 : e2 + baseAtr * 2.0).toFixed(dec), risk = Math.abs(mid - sl);
     const t1 = +(isBuy ? mid + risk * 1.1 * session.tpMult : mid - risk * 1.1 * session.tpMult).toFixed(dec), t2 = +(isBuy ? mid + risk * 1.8 * session.tpMult : mid - risk * 1.8 * session.tpMult).toFixed(dec), t3 = +(isBuy ? mid + risk * 2.6 * session.tpMult : mid - risk * 2.6 * session.tpMult).toFixed(dec);
     const rr = risk > 0 ? (Math.abs(t2 - mid) / risk).toFixed(1) : '1.8', okH4 = (isBuy && up4h) || (!isBuy && !up4h);
-    const statusNote = isSideway ? 'CẢNH BÁO SIDEWAY (ADX M15: ' + adxVal15 + '): Biên độ hẹp, dễ quét 2 đầu — đứng ngoài.' : (!ok200 ? 'CẢNH BÁO EMA 200: Giá ngược xu hướng lớn EMA200.' : (!dowOk ? 'CẢNH BÁO DOW M15: Cấu trúc Đỉnh/Đáy chưa xác nhận.' : (!triggerReady ? 'CHỜ NHỊP ĐỒNG THUẬN: Khung M5/M15/H1 chưa đồng pha.' : 'XÁC NHẬN FULL GIÁP (ADX ' + adxVal15 + ' + DOW + EMA200): Đủ điều kiện chiều ' + (isBuy ? 'MUA.' : 'BÁN.'))));
+    const statusNote = isSideway ? 'CẢNH BÁO SIDEWAY (ADX M15: ' + adxVal15 + '): Biên độ hẹp, dễ quét 2 đầu — đứng ngoài.' : (!ok200 ? 'CẢNH BÁO EMA 200: Giá ngược xu hướng lớn EMA200.' : (!coreTrendOk ? 'CHỜ ĐỒNG THUẬN M15-H1: Sóng trung hạn chưa cùng chiều.' : (up5 !== up15 ? 'XÁC NHẬN M15-H1 + EMA200: Đạt chuẩn R-PRO (M5 hồi nhẹ — canh Limit vùng Entry).' : 'XÁC NHẬN FULL GIÁP (ADX ' + adxVal15 + ' + EMA200): Đồng thuận toàn diện chiều ' + (isBuy ? 'MUA.' : 'BÁN.'))));
     const reasonArr = new Array();
     reasonArr.push(session.note); reasonArr.push(statusNote);
     reasonArr.push('Cá mập 15p: ' + (whale15 ? 'CÓ DÒNG TIỀN' : 'Bình thường') + ' | Cá mập 60p: ' + (whale60 ? 'CÓ DÒNG TIỀN' : 'Bình thường') + ' | Dow M15: ' + (dowOk ? 'ĐẠT' : 'LỆCH') + '.');
     reasonArr.push('EMA200: ' + (ok200 ? 'THUẬN' : 'NGƯỢC') + ' | MACD M15: ' + (okMacd ? (mc15.growing ? 'TĂNG TỐC' : 'GIẢM TỐC') : 'LỆCH PHA') + (pat ? ' | Nến: ' + pat + '.' : '.'));
     reasonArr.push('EMA Đa khung: M5 ' + (up5 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal5 + ') | M15 ' + (up15 ? 'TĂNG' : 'GIẢM') + ' | H1 ' + (up1h ? 'TĂNG' : 'GIẢM') + ' | H4 ' + (okH4 ? 'THUẬN.' : 'NGƯỢC.'));
-    return { symbol: symbol, action: isWait ? 'CHỜ' : (isBuy ? 'MUA' : 'BÁN'), trendDir: isBuy ? 'MUA' : 'BÁN', isWait: isWait, source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : (isGold ? 'RADAR + SNIPER PRO' : 'RADAR ĐA KHUNG'), time: new Date().toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }), price: pr, decimals: dec, confidence: conf, levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr }, reasons: reasonArr, quota: quotaState };
+    return { symbol: symbol, action: isWait ? 'ĐỨNG NGOÀI' : (isBuy ? 'MUA' : 'BÁN'), trendDir: isBuy ? 'MUA' : 'BÁN', isWait: isWait, source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : (isGold ? 'RADAR + SNIPER PRO' : 'RADAR ĐA KHUNG'), time: getTimeFullVN(), price: pr, decimals: dec, confidence: conf, levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr }, reasons: reasonArr, quota: quotaState };
 }
 
 async function processAnalyze(req, res, forceR) {
     const symbol = (req.body && req.body.symbol) ? req.body.symbol : 'XAUUSD', isR = forceR || (req.body && req.body.mode === 'R');
-    try { const result = await runAnalysis(symbol, isR); if (isR) await sendDiscordAlert(result, false); res.json(result); } catch (e) { res.status(500).json({ error: 'Lỗi API: ' + e.message }); }
+    try {
+        const result = await runAnalysis(symbol, isR);
+        if (isR) {
+            const dStatus = await sendDiscordAlert(result, false);
+            if (dStatus && !dStatus.sent) result.reasons.push('⚠️ Discord chưa gửi: ' + dStatus.reason);
+        }
+        res.json(result);
+    } catch (e) { res.status(500).json({ error: 'Lỗi API: ' + e.message }); }
 }
 
 app.get('/', function(req, res) { res.sendFile(path.join(process.cwd(), 'public', 'index.html')); });
@@ -115,7 +128,14 @@ app.post('/api/analyze', function(req, res) { return processAnalyze(req, res, fa
 app.post('/api/r-analyze', function(req, res) { return processAnalyze(req, res, true); });
 app.get('/api/cron', async function(req, res) {
     const sym = req.query.symbol || 'XAUUSD';
-    try { const result = await runAnalysis(sym, true); await sendDiscordAlert(result, true); res.json({ ok: true, symbol: sym, action: result.action, confidence: result.confidence, time: result.time }); } catch (e) { res.status(500).json({ error: e.message }); }
+    try { const result = await runAnalysis(sym, true); const dRes = await sendDiscordAlert(result, true); res.json({ ok: true, symbol: sym, action: result.action, confidence: result.confidence, discord: dRes, time: result.time }); } catch (e) { res.status(500).json({ error: e.message }); }
+});
+app.get('/api/test-discord', async function(req, res) {
+    try {
+        if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return res.json({ ok: false, error: 'Chưa gắn link Webhook Discord!' });
+        await axios.post(DISCORD_WEBHOOK, { content: '✅ **Kết nối thành công từ Scan-gold!** Lúc ' + getTimeFullVN() });
+        res.json({ ok: true, message: 'Đã gửi tin nhắn test về Discord!' });
+    } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 if (require.main === module) app.listen(PORT);
 module.exports = app;
