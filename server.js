@@ -24,9 +24,11 @@ async function sendDiscordAlert(data, isCron) {
         if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return { sent: false, reason: 'Chưa gắn link Webhook Discord' };
         if (data.isWait) return { sent: false, reason: 'Thị trường đang ĐỨNG NGOÀI' };
         if (isCron && data.confidence < 60) return { sent: false, reason: 'Độ tin cậy dưới 60%' };
-        const key = data.symbol + '_' + data.action, now = Date.now(), prev = lastSentMap.get(key) || 0;
-        if (now - prev < 30 * 60 * 1000) return { sent: false, reason: 'Đã báo trong 15p qua' };
-        lastSentMap.set(key, now);
+        const slot30p = Math.floor(Date.now() / (30 * 60 * 1000));
+const key = data.symbol + '_' + data.action + '_' + slot30p;
+if (lastSentMap.has(key)) return { sent: false, reason: 'Đã báo trong khung 30p này' };
+lastSentMap.set(key, true);
+
         const isBuy = data.action === 'MUA';
         const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n⏰ *Báo lúc ' + data.time + '*';
         await axios.post(DISCORD_WEBHOOK, { content: msg });
