@@ -22,7 +22,7 @@ function getTimeFullVN() {
 async function sendDiscordAlert(data, isCron) {
     try {
         if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return { sent: false, reason: 'Chưa gắn link Webhook Discord' };
-        if (data.isWait) return { sent: false, reason: 'Thị trường đang CHỜ' };
+        if (data.isWait) return { sent: false, reason: 'Thị trường đang ĐỨNG NGOÀI' };
         if (isCron && data.confidence < 60) return { sent: false, reason: 'Độ tin cậy dưới 60%' };
         const key = data.symbol + '_' + data.action, now = Date.now(), prev = lastSentMap.get(key) || 0;
         if (now - prev < 30 * 60 * 1000) return { sent: false, reason: 'Đã báo trong 15p qua' };
@@ -108,7 +108,7 @@ async function runAnalysis(symbol, isR) {
     reasonArr.push('Cá mập 15p: ' + (whale15 ? 'CÓ DÒNG TIỀN' : 'Bình thường') + ' | Cá mập 60p: ' + (whale60 ? 'CÓ DÒNG TIỀN' : 'Bình thường') + ' | Dow M15: ' + (dowOk ? 'ĐẠT' : 'LỆCH') + '.');
     reasonArr.push('EMA200: ' + (ok200 ? 'THUẬN' : 'NGƯỢC') + ' | MACD M15: ' + (okMacd ? (mc15.growing ? 'TĂNG TỐC' : 'GIẢM TỐC') : 'LỆCH PHA') + (pat ? ' | Nến: ' + pat + '.' : '.'));
     reasonArr.push('EMA Đa khung: M5 ' + (up5 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal5 + ') | M15 ' + (up15 ? 'TĂNG' : 'GIẢM') + ' | H1 ' + (up1h ? 'TĂNG' : 'GIẢM') + ' | H4 ' + (okH4 ? 'THUẬN.' : 'NGƯỢC.'));
-    return { symbol: symbol, action: isWait ? 'ĐỨNG NGOÀI' : (isBuy ? 'MUA' : 'BÁN'), trendDir: isBuy ? 'MUA' : 'BÁN', isWait: isWait, source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : (isGold ? 'RADAR + SNIPER PRO' : 'RADAR ĐA KHUNG'), time: getTimeFullVN(), price: pr, decimals: dec, confidence: conf, levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr }, reasons: reasonArr, quota: quotaState };
+    return { symbol: symbol, action: isWait ? 'CHỜ' : (isBuy ? 'MUA' : 'BÁN'), trendDir: isBuy ? 'MUA' : 'BÁN', isWait: isWait, source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : (isGold ? 'RADAR + SNIPER PRO' : 'RADAR ĐA KHUNG'), time: getTimeFullVN(), price: pr, decimals: dec, confidence: conf, levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr }, reasons: reasonArr, quota: quotaState };
 }
 
 async function processAnalyze(req, res, forceR) {
