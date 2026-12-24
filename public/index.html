@@ -88,7 +88,7 @@ button{padding:10px;border-radius:8px;font-weight:700;cursor:pointer;border:1px 
   </div>
 </div>
 <script>
-var internal = true, useRMode = false, draw = true;
+var internal = true, useRMode = false;
 var offEl = document.getElementById('off');
 if (localStorage.getItem('ro')) offEl.value = localStorage.getItem('ro');
 
@@ -103,7 +103,9 @@ function renderQuota(q) {
   var rem = Math.max(0, q.max - q.used);
   document.getElementById('qTxt').innerText = q.used + ' / ' + q.max;
   document.getElementById('qBar').style.width = Math.min(100, (q.used / q.max * 100)) + '%';
-  document.getElementById('qRem').innerText = 'Còn ' + rem + ' lượt. Làm mới lúc 0:00 mỗi ngày.';
+  document.getElementById('qRem').innerText = internal
+    ? 'Chế độ NỘI BỘ đang BẬT (không trừ lượt). Còn ' + rem + ' lượt công khai.'
+    : 'Còn ' + rem + ' lượt. Làm mới lúc 0:00 mỗi ngày.';
 }
 renderQuota(getLocalQuota());
 
@@ -111,7 +113,7 @@ function fNum(v, o, d) { return (Number(v) + o).toFixed(d); }
 
 function scan() {
   var q = getLocalQuota();
-  if (!internal && q.used >= q.max) { document.getElementById('sum').innerText = 'Đã hết 100 lượt hôm nay!'; return; }
+  if (!internal && q.used >= q.max) { document.getElementById('sum').innerText = 'Đã hết 100 lượt hôm nay! Bật NỘI BỘ hoặc chờ 0:00 để làm mới.'; return; }
   var btn = document.getElementById('goBtn'), sym = document.getElementById('sym').value, o = parseFloat(offEl.value) || 0;
   localStorage.setItem('ro', o);
   btn.innerText = '⏳ ĐANG PHÂN TÍCH...';
@@ -125,7 +127,13 @@ function scan() {
   .then(function(res) {
     var d = res.data;
     if (!res.ok) { document.getElementById('sum').innerText = d.error || 'Lỗi từ Server'; btn.innerText = '⚡ QUÉT DỮ LIỆU THỊ TRƯỜNG THẬT'; return; }
-    q = getLocalQuota(); q.used = Math.min(q.max, q.used + 1); localStorage.setItem('astro_quota', JSON.stringify(q)); renderQuota(q);
+
+    q = getLocalQuota();
+    if (!internal) {
+      q.used = Math.min(q.max, q.used + 1);
+      localStorage.setItem('astro_quota', JSON.stringify(q));
+    }
+    renderQuota(q);
 
     var dec = d.decimals || 2, isWait = d.isWait === true, dir = d.trendDir || d.action, buy = dir === 'MUA';
     var actEl = document.getElementById('act');
@@ -133,7 +141,7 @@ function scan() {
     if (isWait) {
       actEl.className = 'act';
       actEl.style.color = '#fbbf24';
-      actEl.style.fontSize = '21px';
+      actEl.style.fontSize = '25px';
     } else {
       actEl.className = buy ? 'act' : 'act sell';
       actEl.style.color = '';
@@ -154,7 +162,7 @@ function scan() {
     document.getElementById('rr').innerText = d.levels.rr;
 
     document.getElementById('sum').innerText = isWait
-      ? '[R-PRO] Thị trường (' + sym + ') đang Sideway hoặc lệch pha 3 khung — KHUYẾN NGHỊ ĐỨNG NGOÀI. Nếu canh Limit theo hướng ' + dir + ': vùng ' + e1 + '–' + e2 + ', SL ' + sl + '.'
+      ? '[R-PRO] Thị trường (' + sym + ') đang Sideway hoặc lệch pha — KHUYẾN NGHỊ ĐỨNG NGOÀI. Nếu canh Limit theo hướng ' + dir + ': vùng ' + e1 + '–' + e2 + ', SL ' + sl + '.'
       : 'Kiểu SCALPING (' + sym + '): ưu tiên ' + dir + '. Vào vùng ' + e1 + '–' + e2 + ', SL ' + sl + ', TP1 ' + t1 + ', TP2 ' + t2 + '.';
     document.getElementById('cn').innerHTML = '<b>ĐIỀU KIỆN HỦY:</b> Nến đóng ' + (buy ? 'dưới ' : 'trên ') + sl + ' thì thoát lệnh.';
     document.getElementById('rs').innerHTML = d.reasons.map(function(x) { return '<li>' + x + '</li>'; }).join('');
@@ -167,9 +175,15 @@ document.getElementById('goBtn').onclick = scan;
 document.getElementById('sym').onchange = scan;
 offEl.onchange = scan;
 document.getElementById('rBtn').onclick = function() { useRMode = !useRMode; this.style.background = useRMode ? '#8a1111' : '#1f242d'; this.innerText = useRMode ? 'BẢN: R-PRO' : 'BẢN: CHUẨN'; scan(); };
-document.getElementById('mBtn').onclick = function() { internal = !internal; this.style.background = internal ? '#8c6d23' : '#1f242d'; this.style.color = internal ? '#000' : '#e5c158'; this.innerText = internal ? 'NỘI BỘ: BẬT' : 'NỘI BỘ: TẮT'; };
-
+document.getElementById('mBtn').onclick = function() {
+  internal = !internal;
+  this.style.background = internal ? '#8c6d23' : '#1f242d';
+  this.style.color = internal ? '#000' : '#e5c158';
+  this.innerText = internal ? 'NỘI BỘ: BẬT' : 'NỘI BỘ: TẮT';
+  renderQuota(getLocalQuota());
+};
 scan();
 </script>
 </body>
 </html>
+
