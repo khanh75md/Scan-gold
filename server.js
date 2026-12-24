@@ -15,35 +15,31 @@ let quotaState = { date: new Date().toDateString(), used: 0, max: 100 };
 let lastSentMap = {};
 
 async function sendDiscordAlert(data, isCron) {
-    if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0 || data.isWait) return;
-    if (isCron && data.confidence < 65) return;
+    try {
+        if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0 || data.isWait) return;
+        if (isCron && data.confidence < 65) return;
 
-    const key = data.symbol + '_' + data.action;
-    const now = Date.now();
-    if (lastSentMap[key] && (now - lastSentMap[key]) < 30 * 60 * 1000) return;
-    lastSentMap[key] = now;
+        const key = data.symbol + '_' + data.action;
+        const now = Date.now();
+        const prevTime = lastSentMap.get(key) || 0;
+        if (now - prevTime < 30 * 60 * 1000) return;
+        lastSentMap.set(key, now);
 
-    const isBuy = data.action === 'MUA';
-    const f1 = { name: '🎯 Vùng vào (Entry)', value: data.levels.entryLow + ' – ' + data.levels.entryHigh, inline: true };
-    const f2 = { name: '🛑 Cắt lỗ (SL)', value: String(data.levels.sl), inline: true };
-    const f3 = { name: '📊 R:R (TP2)', value: data.levels.rr, inline: true };
-    const f4 = { name: '💰 TP1', value: String(data.levels.tp1), inline: true };
-    const f5 = { name: '💰 TP2', value: String(data.levels.tp2), inline: true };
-    const f6 = { name: '💰 TP3', value: String(data.levels.tp3), inline: true };
-    const fields = new Array();
-    fields.push(f1); fields.push(f2); fields.push(f3); fields.push(f4); fields.push(f5); fields.push(f6);
+        const isBuy = data.action === 'MUA';
+        const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n'
+            + '• **Nguồn:** ' + data.source + '\n'
+            + '• **Vùng vào (Entry):** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n'
+            + '• **Cắt lỗ (SL):** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n'
+            + '• **Chốt lời:** TP1 `' + data.levels.tp1 + '` · TP2 `' + data.levels.tp2 + '` · TP3 `' + data.levels.tp3 + '`\n'
+            + '• **Nhận định:** ' + data.reasons.at(1) + '\n'
+            + '⏰ *Lúc ' + data.time + '*';
 
-    const embed = {
-        title: (isBuy ? '🟢 TÍN HIỆU MUA: ' : '🔴 TÍN HIỆU BÁN: ') + data.symbol,
-        color: isBuy ? 3066993 : 15158332,
-        description: '**Nguồn:** ' + data.source + ' · **Tin cậy:** ' + data.confidence + '%\n' + data.reasons.at(1),
-        fields: fields,
-        footer: { text: 'Scan-gold • Lúc ' + data.time }
-    };
-    const payload = { embeds: new Array() };
-    payload.embeds.push(embed);
-    await axios.post(DISCORD_WEBHOOK, payload).catch(function() { return null; });
+        await axios.post(DISCORD_WEBHOOK, { content: msg });
+    } catch (e) {
+        console.log('Discord err:', e.message);
+    }
 }
+
 
 function getSessionInfoVN(isR) {
     const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
