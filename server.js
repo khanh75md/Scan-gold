@@ -25,7 +25,7 @@ async function sendDiscordAlert(data, isCron) {
         if (data.isWait) return { sent: false, reason: 'Thị trường đang ĐỨNG NGOÀI' };
         if (isCron && data.confidence < 60) return { sent: false, reason: 'Độ tin cậy dưới 60%' };
         const key = data.symbol + '_' + data.action, now = Date.now(), prev = lastSentMap.get(key) || 0;
-        if (isCron && (now - prev < 30 * 60 * 1000)) return { sent: false, reason: 'Đã báo trong 30p qua' };
+        if (now - prev < 30 * 60 * 1000) return { sent: false, reason: 'Đã báo trong 15p qua' };
         lastSentMap.set(key, now);
         const isBuy = data.action === 'MUA';
         const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n⏰ *Báo lúc ' + data.time + '*';
