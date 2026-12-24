@@ -24,9 +24,9 @@ async function sendDiscordAlert(data, isCron) {
         if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return { sent: false, reason: 'Chưa gắn link Webhook Discord' };
         if (data.isWait) return { sent: false, reason: 'Thị trường đang ĐỨNG NGOÀI' };
         if (isCron && data.confidence < 60) return { sent: false, reason: 'Độ tin cậy dưới 60%' };
-        const slot30p = Math.floor(Date.now() / (30 * 60 * 1000));
-const key = data.symbol + '_' + data.action + '_' + slot30p;
-if (lastSentMap.has(key)) return { sent: false, reason: 'Đã báo trong khung 30p này' };
+        const slot15p = Math.floor(Date.now() / (15 * 60 * 1000));
+const key = data.symbol + '_' + data.action + '_' + slot15p;
+if (lastSentMap.has(key)) return { sent: false, reason: 'Đã báo trong khung 15p này' };
 lastSentMap.set(key, true);
 
         const isBuy = data.action === 'MUA';
