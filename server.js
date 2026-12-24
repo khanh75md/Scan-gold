@@ -12,7 +12,7 @@ app.use(express.json());
 app.use(express.static(path.join(process.cwd(), 'public')));
 
 let quotaState = { date: new Date().toDateString(), used: 0, max: 100 };
-let lastSentMap = {};
+let lastSentMap = new Map();
 
 async function sendDiscordAlert(data, isCron) {
     try {
