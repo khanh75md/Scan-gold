@@ -5,7 +5,7 @@ const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const DISCORD_WEBHOOK = process.env.DISCORD_WEBHOOK || 'https://discord.com/api/webhooks/1585558782673420309/Yzp7gmPRbjiOiw_6ayVvfv5yEnbnNX-iVOWDDB8lFlJLcUrNIDXudIgjw112U0TroPhY';
+const DISCORD_WEBHOOK = process.env.DISCORD_WEBHOOK;
 
 app.use(cors());
 app.use(express.json());
