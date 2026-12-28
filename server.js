@@ -30,7 +30,8 @@ if (lastSentMap.has(key)) return { sent: false, reason: 'Đã báo trong khung 1
 lastSentMap.set(key, true);
 
         const isBuy = data.action === 'MUA';
-        const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n⏰ *Báo lúc ' + data.time + '*';
+        const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n• **La bàn H4:** ' + data.reasons.at(-1) + '\n⏰ *Báo lúc ' + data.time + '*';
+
         await axios.post(DISCORD_WEBHOOK, { content: msg });
         return { sent: true };
     } catch (e) { return { sent: false, reason: e.message }; }
