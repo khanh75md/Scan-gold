@@ -113,8 +113,11 @@ async function runAnalysis(symbol, isR) {
     const isWait = isR && (isSideway || !coreTrendOk || session.name === 'GIAO PHIÊN');
 
     const conf = Math.max(40, Math.min((isR ? 50 : 54) + (coreTrendOk ? 15 : -6) + (up5 === up15 ? 6 : 0) + (dowOk ? 6 : -3) + (whale15 ? 4 : 0) + (whale60 ? 4 : 0) + (okMacd ? 5 : -3) + (pat ? 5 : 0) + (isBuy === up4h ? 5 : 0) + (isSideway ? -12 : 4) + (isOver ? -8 : 0), 96));
-    const dec = symbol === 'EURUSD' ? 5 : (pr < 10 ? 4 : 2), baseAtr = isGold ? (a15 * 0.72 * session.atrMult) : (a5 * session.atrMult), pull = (isOver || up5 !== up15) ? 0.65 : 0.35;
-    const e1 = +(isBuy ? pr - baseAtr * pull : pr - baseAtr * 0.12).toFixed(dec), e2 = +(isBuy ? pr + baseAtr * 0.12 : pr + baseAtr * pull).toFixed(dec), mid = (e1 + e2) / 2;
+const ema20_15 = ema(c15, 20), isStretched = Math.abs(pr - ema20_15) > a15 * 1.8;
+const dec = symbol === 'EURUSD' ? 5 : (pr < 10 ? 4 : 2), baseAtr = isGold ? (a15 * 0.72 * session.atrMult) : (a5 * session.atrMult), pull = (isOver || isStretched || up5 !== up15) ? 0.85 : 0.35;
+const anchor = isStretched ? ((pr + ema20_15) / 2) : pr;
+const e1 = +(isBuy ? anchor - baseAtr * pull : anchor - baseAtr * 0.12).toFixed(dec), e2 = +(isBuy ? anchor + baseAtr * 0.12 : anchor + baseAtr * pull).toFixed(dec), mid = (e1 + e2) / 2;
+
     const sl = +(isBuy ? e1 - baseAtr * 2.2 : e2 + baseAtr * 2.2).toFixed(dec), risk = Math.abs(mid - sl);
     const t1 = +(isBuy ? mid + risk * 1.1 * session.tpMult : mid - risk * 1.1 * session.tpMult).toFixed(dec), t2 = +(isBuy ? mid + risk * 1.8 * session.tpMult : mid - risk * 1.8 * session.tpMult).toFixed(dec), t3 = +(isBuy ? mid + risk * 2.6 * session.tpMult : mid - risk * 2.6 * session.tpMult).toFixed(dec);
     const rr = risk > 0 ? (Math.abs(t2 - mid) / risk).toFixed(1) : '1.8', okH4 = (isBuy && up4h) || (!isBuy && !up4h);
