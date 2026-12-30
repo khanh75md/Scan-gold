@@ -37,7 +37,7 @@ async function sendDiscordAlert(data, isCron) {
         lastAlertState = { action: data.action, price: data.price, time: now };
 
         const isBuy = data.action === 'MUA';
-        const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n• **Vĩ mô & VWAP:** ' + data.reasons.at(2) + '\n• **La bàn H4:** ' + data.reasons.at(-1) + '\n⏰ *Báo lúc ' + data.time + '*';
+        const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n• **La bàn H4:** ' + data.reasons.at(-1) + '\n⏰ *Báo lúc ' + data.time + '*';
         await axios.post(DISCORD_WEBHOOK, { content: msg });
         return { sent: true };
     } catch (e) { return { sent: false, reason: e.message }; }
@@ -51,18 +51,6 @@ function getSessionInfoVN(isR) {
     if (t >= 14 && t < 19.5) return { name: 'PHIÊN ÂU', atrMult: 1.05, tpMult: 1.05, note: p + 'PHIÊN ÂU (14:00-19:30): Thanh khoản tốt (EUR/USD & Vàng chạy mượt).' };
     if (t >= 19.5 && t <= 23.5) return { name: 'PHIÊN MỸ', atrMult: 1.3, tpMult: 1.25, note: p + 'PHIÊN MỸ (19:30-23:30): Sóng cực mạnh (Vàng & Dầu biến động lớn, nới SL chống quét).' };
     return { name: 'CUỐI PHIÊN MỸ', atrMult: 0.9, tpMult: 0.9, note: p + 'CUỐI PHIÊN MỸ (23:30-04:00): Thanh khoản giảm dần, ưu tiên chốt lời.' };
-}
-
-async function fetchDXYTrend() {
-    try {
-        const hdr = { 'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache' };
-        const yUrl = new URL('https://' + 'query1,finance,yahoo,com'.split(',').join('.') + '/' + 'v8,finance,chart,DX-Y.NYB'.split(',').join('/'));
-        yUrl.searchParams.set('interval', '1h'); yUrl.searchParams.set('range', '1mo'); yUrl.searchParams.set('_t', Date.now());
-        const r = await axios.get(yUrl.toString(), { timeout: 4500, headers: hdr });
-        const cl = r.data.chart.result.at(0).indicators.quote.at(0).close.filter(function(x) { return x !== null; });
-        if (cl.length < 55) return null;
-        return ema(cl, 20) > ema(cl, 50) ? 'UP' : 'DOWN';
-    } catch (e) { return null; }
 }
 
 async function fetchCandles(symbol, tf, limit) {
@@ -97,7 +85,6 @@ async function fetchCandles(symbol, tf, limit) {
 
 function emaArr(p, n) { const out = new Array(); if (!p || p.length === 0) return out; const k = 2 / (n + 1); out.push(p.at(0)); for (let i = 1; i < p.length; i++) out.push(p.at(i) * k + out.at(-1) * (1 - k)); return out; }
 function ema(p, n) { const a = emaArr(p, n); return a.length > 0 ? a.at(-1) : 0; }
-function calcVWAP(c) { if (!c || c.length < 10) return 0; const sub = c.slice(-48); let pv = 0, tv = 0; for (let i = 0; i < sub.length; i++) { const tp = (sub.at(i).high + sub.at(i).low + sub.at(i).close) / 3, v = sub.at(i).vol || 1; pv += tp * v; tv += v; } return tv > 0 ? (pv / tv) : sub.at(-1).close; }
 function macdHist(p) { if (!p || p.length < 35) return { hist: 0, growing: true }; const e12 = emaArr(p, 12), e26 = emaArr(p, 26), l = new Array(); for (let i = 0; i < p.length; i++) l.push(e12.at(i) - e26.at(i)); const s = emaArr(l, 9), h1 = l.at(-1) - s.at(-1), h2 = l.at(-2) - s.at(-2); return { hist: h1, growing: Math.abs(h1) >= Math.abs(h2) }; }
 function checkWhale(c, isBuy) { if (!c || c.length < 22) return false; const r = c.slice(-22, -1), avg = r.reduce(function(a, b) { return a + (b.vol || 0); }, 0) / r.length, last = c.at(-2), cur = c.at(-1); return (avg > 0 && last.vol > avg * 1.35 && (isBuy ? last.close > last.open : last.close < last.open)) || (avg > 0 && cur.vol > avg * 1.25 && (isBuy ? cur.close > cur.open : cur.close < cur.open)); }
 function checkDow(c, isBuy) { if (!c || c.length < 16) return true; const p1 = c.slice(-16, -8), p2 = c.slice(-8), h1 = Math.max.apply(null, p1.map(function(x) { return x.high; })), l1 = Math.min.apply(null, p1.map(function(x) { return x.low; })), h2 = Math.max.apply(null, p2.map(function(x) { return x.high; })), l2 = Math.min.apply(null, p2.map(function(x) { return x.low; })); return isBuy ? (h2 >= h1 && l2 >= l1) : (h2 <= h1 && l2 <= l1); }
@@ -107,8 +94,8 @@ function atr(c, n) { n = n || 14; if (!c || c.length <= n) return 0; let s = 0; 
 function adx(c, n) { n = n || 14; if (!c || c.length < n * 2) return 22; let pDM = 0, mDM = 0, tr = 0; for (let i = c.length - n; i < c.length; i++) { const cur = c.at(i), prev = c.at(i - 1), up = cur.high - prev.high, dn = prev.low - cur.low; pDM += (up > dn && up > 0) ? up : 0; mDM += (dn > up && dn > 0) ? dn : 0; tr += Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close)); } if (tr === 0) return 20; const pDI = (pDM / tr) * 100, mDI = (mDM / tr) * 100; return Math.round((Math.abs(pDI - mDI) / (pDI + mDI || 1)) * 100); }
 
 async function runAnalysis(symbol, isR) {
-    const tasks = new Array(); tasks.push(fetchCandles(symbol, 'M5', 150)); tasks.push(fetchCandles(symbol, 'M15', 220)); tasks.push(fetchCandles(symbol, 'H1', 220)); tasks.push(fetchCandles(symbol, 'H4', 80)); tasks.push(fetchDXYTrend());
-    const all = await Promise.all(tasks), m5 = all.at(0), m15 = all.at(1), h1 = all.at(2), h4 = all.at(3), dxyDir = all.at(4);
+    const tasks = new Array(); tasks.push(fetchCandles(symbol, 'M5', 150)); tasks.push(fetchCandles(symbol, 'M15', 220)); tasks.push(fetchCandles(symbol, 'H1', 220)); tasks.push(fetchCandles(symbol, 'H4', 80));
+    const all = await Promise.all(tasks), m5 = all.at(0), m15 = all.at(1), h1 = all.at(2), h4 = all.at(3);
     const c5 = m5.map(function(x) { return x.close; }), c15 = m15.map(function(x) { return x.close; }), c1h = h1.map(function(x) { return x.close; }), c4h = h4.map(function(x) { return x.close; });
     const pr = c5.at(-1), session = getSessionInfoVN(isR), isGold = (symbol === 'XAUUSD' || symbol === 'PAXGUSDT');
     const up5 = ema(c5, 20) > ema(c5, 50) && pr >= ema(c5, 50), up15 = ema(c15, 20) > ema(c15, 50), up1h = ema(c1h, 20) > ema(c1h, 50), up4h = pr > ema(c4h, 20);
@@ -116,11 +103,6 @@ async function runAnalysis(symbol, isR) {
     const mc15 = macdHist(c15), rVal5 = rsi(c5, 14), rVal15 = rsi(c15, 14), adxVal15 = adx(m15, 14), a5 = atr(m5, 14) || pr * 0.001, a15 = atr(m15, 14) || pr * 0.002;
     const isBuy = isGold ? up15 : up5, ok200 = (isBuy === above200_15) && (isBuy === above200_1h), okMacd = isBuy ? mc15.hist > 0 : mc15.hist < 0;
     const whale15 = checkWhale(m15, isBuy), whale60 = checkWhale(h1, isBuy), dowOk = checkDow(m15, isBuy), pat = detectPattern(m5, isBuy);
-
-    const vwapVal = calcVWAP(m15), okVwap = isBuy ? (pr >= vwapVal) : (pr <= vwapVal);
-    const okDxy = !dxyDir ? true : (isBuy ? dxyDir === 'DOWN' : dxyDir === 'UP');
-    const h24 = h1.slice(-24), hi24 = Math.max.apply(null, h24.map(function(x) { return x.high; })), lo24 = Math.min.apply(null, h24.map(function(x) { return x.low; }));
-    const nearPool = isBuy ? ((hi24 - pr) < a15 * 1.2) : ((pr - lo24) < a15 * 1.2);
 
     const lastM15 = m15.at(-1), prevM15 = m15.at(-2);
     const candleOk = isBuy ? (lastM15.close > lastM15.open || prevM15.close > prevM15.open) : (lastM15.close < lastM15.open || prevM15.close < prevM15.open);
@@ -130,21 +112,16 @@ async function runAnalysis(symbol, isR) {
     const isOver = isBuy ? (rVal5 >= 72 || rVal15 >= 75) : (rVal5 <= 28 || rVal15 <= 25);
     const isWait = isR && (isSideway || !coreTrendOk || session.name === 'GIAO PHIÊN');
 
-    const conf = Math.max(40, Math.min((isR ? 48 : 52) + (coreTrendOk ? 14 : -6) + (okDxy && dxyDir ? 6 : (dxyDir ? -5 : 0)) + (okVwap ? 4 : -3) + (nearPool ? -4 : 2) + (up5 === up15 ? 5 : 0) + (dowOk ? 5 : -3) + (whale15 ? 4 : 0) + (whale60 ? 4 : 0) + (okMacd ? 4 : -3) + (pat ? 4 : 0) + (isBuy === up4h ? 4 : 0) + (isSideway ? -12 : 4) + (isOver ? -8 : 0), 96));
-    const ema20_15 = ema(c15, 20), isStretched = Math.abs(pr - ema20_15) > a15 * 1.8;
-    const dec = symbol === 'EURUSD' ? 5 : (pr < 10 ? 4 : 2), baseAtr = isGold ? (a15 * 0.72 * session.atrMult) : (a5 * session.atrMult), pull = (isOver || isStretched || up5 !== up15) ? 0.85 : 0.35;
-    const anchor = isStretched ? ((pr + ema20_15) / 2) : pr;
-    const e1 = +(isBuy ? anchor - baseAtr * pull : anchor - baseAtr * 0.12).toFixed(dec), e2 = +(isBuy ? anchor + baseAtr * 0.12 : anchor + baseAtr * pull).toFixed(dec), mid = (e1 + e2) / 2;
+    const conf = Math.max(40, Math.min((isR ? 50 : 54) + (coreTrendOk ? 15 : -6) + (up5 === up15 ? 6 : 0) + (dowOk ? 6 : -3) + (whale15 ? 4 : 0) + (whale60 ? 4 : 0) + (okMacd ? 5 : -3) + (pat ? 5 : 0) + (isBuy === up4h ? 5 : 0) + (isSideway ? -12 : 4) + (isOver ? -8 : 0), 96));
+    const dec = symbol === 'EURUSD' ? 5 : (pr < 10 ? 4 : 2), baseAtr = isGold ? (a15 * 0.72 * session.atrMult) : (a5 * session.atrMult), pull = (isOver || up5 !== up15) ? 0.65 : 0.35;
+    const e1 = +(isBuy ? pr - baseAtr * pull : pr - baseAtr * 0.12).toFixed(dec), e2 = +(isBuy ? pr + baseAtr * 0.12 : pr + baseAtr * pull).toFixed(dec), mid = (e1 + e2) / 2;
     const sl = +(isBuy ? e1 - baseAtr * 2.2 : e2 + baseAtr * 2.2).toFixed(dec), risk = Math.abs(mid - sl);
     const t1 = +(isBuy ? mid + risk * 1.1 * session.tpMult : mid - risk * 1.1 * session.tpMult).toFixed(dec), t2 = +(isBuy ? mid + risk * 1.8 * session.tpMult : mid - risk * 1.8 * session.tpMult).toFixed(dec), t3 = +(isBuy ? mid + risk * 2.6 * session.tpMult : mid - risk * 2.6 * session.tpMult).toFixed(dec);
     const rr = risk > 0 ? (Math.abs(t2 - mid) / risk).toFixed(1) : '1.8', okH4 = (isBuy && up4h) || (!isBuy && !up4h);
-
-    const statusNote = isSideway ? 'CẢNH BÁO SIDEWAY (ADX M15: ' + adxVal15 + ' < ' + minAdx + '): Biên độ yếu, dễ quét 2 đầu — CHỜ.' : (!ok200 ? 'CẢNH BÁO EMA 200: Giá ngược xu hướng lớn EMA200.' : (!candleOk ? 'CHỜ NẾN XÁC NHẬN M15: Giá đang hồi ngược chiều lệnh — không vào đuổi.' : (!(up15 === up1h) ? 'CHỜ ĐỒNG THUẬN M15-H1: Sóng trung hạn chưa cùng chiều.' : (isStretched ? 'XÁC NHẬN R-PRO (Đã lùi Entry sát EMA20 chống đuổi giá): Chiều ' + (isBuy ? 'MUA.' : 'BÁN.') : 'XÁC NHẬN FULL GIÁP (ADX ' + adxVal15 + ' + Nến M15 + EMA200): Đủ điều kiện chiều ' + (isBuy ? 'MUA.' : 'BÁN.')))));
-    const macroNote = 'DXY H1: ' + (!dxyDir ? 'Ổn định' : (okDxy ? 'THUẬN CHIỀU (' + dxyDir + ')' : 'NGƯỢC CHIỀU (' + dxyDir + ')')) + ' | VWAP: ' + (okVwap ? 'ĐẠT' : 'LỆCH') + ' | Thanh khoản 24h: ' + (nearPool ? 'SÁT ĐỈNH/ĐÁY (Cẩn trọng quét râu).' : 'Thông thoáng.');
+    const statusNote = isSideway ? 'CẢNH BÁO SIDEWAY (ADX M15: ' + adxVal15 + ' < ' + minAdx + '): Biên độ yếu, dễ quét 2 đầu — CHỜ.' : (!ok200 ? 'CẢNH BÁO EMA 200: Giá ngược xu hướng lớn EMA200.' : (!candleOk ? 'CHỜ NẾN XÁC NHẬN M15: Giá đang hồi ngược chiều lệnh — không vào đuổi.' : (!(up15 === up1h) ? 'CHỜ ĐỒNG THUẬN M15-H1: Sóng trung hạn chưa cùng chiều.' : 'XÁC NHẬN FULL GIÁP (ADX ' + adxVal15 + ' + Nến M15 + EMA200): Đủ điều kiện chiều ' + (isBuy ? 'MUA.' : 'BÁN.'))));
     const h4Tip = okH4 ? ('THUẬN SÓNG LỚN (Gợi ý gồng TP2: ' + t2 + ' – TP3: ' + t3 + ', dời SL hòa vốn sau TP1).') : ('NGƯỢC SÓNG (Đánh hồi ngắn — Gợi ý chốt chắc tại TP1: ' + t1 + ').');
-
     const reasonArr = new Array();
-    reasonArr.push(session.note); reasonArr.push(statusNote); reasonArr.push(macroNote);
+    reasonArr.push(session.note); reasonArr.push(statusNote);
     reasonArr.push('Cá mập 15p: ' + (whale15 ? 'CÓ DÒNG TIỀN' : 'Bình thường') + ' | Cá mập 60p: ' + (whale60 ? 'CÓ DÒNG TIỀN' : 'Bình thường') + ' | Dow M15: ' + (dowOk ? 'ĐẠT' : 'LỆCH') + '.');
     reasonArr.push('EMA200: ' + (ok200 ? 'THUẬN' : 'NGƯỢC') + ' | MACD M15: ' + (okMacd ? (mc15.growing ? 'TĂNG TỐC' : 'GIẢM TỐC') : 'LỆCH PHA') + (pat ? ' | Nến: ' + pat + '.' : '.'));
     reasonArr.push('EMA Đa khung: M5 ' + (up5 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal5 + ') | M15 ' + (up15 ? 'TĂNG' : 'GIẢM') + ' | H1 ' + (up1h ? 'TĂNG' : 'GIẢM') + ' | H4 ' + h4Tip);
