@@ -26,22 +26,26 @@ async function sendDiscordAlert(data, isCron) {
         if (isCron && data.confidence < 65) return { sent: false, reason: 'Độ tin cậy dưới 65%' };
 
         const now = Date.now();
-        const minStep = data.symbol === 'XAUUSD' ? 5.0 : (data.price * 0.002);
-        const sameDir = lastAlertState.action === data.action;
-        const priceDiff = Math.abs(data.price - lastAlertState.price);
-        const timeDiff = now - lastAlertState.time;
-
-        if (sameDir && priceDiff < minStep && timeDiff < 2 * 60 * 60 * 1000) {
-            return { sent: false, reason: 'Giá chưa đi xa (' + priceDiff.toFixed(2) + ' < ' + minStep + ') — không báo lặp' };
+        const minStep = data.symbol === 'XAUUSD' ? 6.0 : (data.price * 0.0025);
+        const whInfo = await axios.get(DISCORD_WEBHOOK, { timeout: 4000 }).catch(function() { return null; });
+        if (whInfo && whInfo.data && typeof whInfo.data.name === 'string' && whInfo.data.name.indexOf('SG|') === 0) {
+            const parts = whInfo.data.name.split('|');
+            const prevAct = parts.at(1), prevPr = parseFloat(parts.at(2)) || 0, prevTm = parseInt(parts.at(3)) || 0;
+            const priceDiff = Math.abs(data.price - prevPr);
+            if (prevAct === data.action && priceDiff < minStep && (now - prevTm) < 2 * 60 * 60 * 1000) {
+                return { sent: false, reason: 'Đã khóa vùng giá (' + prevPr + '), giá chưa đi xa (' + priceDiff.toFixed(2) + ' < ' + minStep + ')' };
+            }
         }
-        lastAlertState = { action: data.action, price: data.price, time: now };
 
         const isBuy = data.action === 'MUA';
         const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n• **Vĩ mô & VWAP:** ' + data.reasons.at(2) + '\n• **La bàn H4:** ' + data.reasons.at(-1) + '\n⏰ *Báo lúc ' + data.time + '*';
-        await axios.post(DISCORD_WEBHOOK, { content: msg });
+
+        await axios.post(DISCORD_WEBHOOK, { username: 'Spidey Bot', content: msg });
+        await axios.patch(DISCORD_WEBHOOK, { name: 'SG|' + data.action + '|' + data.price + '|' + now }).catch(function() { return null; });
         return { sent: true };
     } catch (e) { return { sent: false, reason: e.message }; }
 }
+
 
 function getSessionInfoVN(isR) {
     const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
