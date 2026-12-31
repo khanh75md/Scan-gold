@@ -12,7 +12,6 @@ app.use(express.json());
 app.use(express.static(path.join(process.cwd(), 'public')));
 
 let quotaState = { date: new Date().toDateString(), used: 0, max: 100 };
-let lastAlertState = { action: '', price: 0, time: 0 };
 
 function getTimeFullVN() {
     const now = new Date();
@@ -23,10 +22,10 @@ async function sendDiscordAlert(data, isCron) {
     try {
         if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return { sent: false, reason: 'Chưa gắn link Webhook Discord' };
         if (data.isWait) return { sent: false, reason: 'Thị trường đang CHỜ' };
-        if (isCron && data.confidence < 65) return { sent: false, reason: 'Độ tin cậy dưới 65%' };
+        if (isCron && data.confidence < 58) return { sent: false, reason: 'Độ tin cậy dưới 58%' };
 
         const now = Date.now();
-        const minStep = data.symbol === 'XAUUSD' ? 6.0 : (data.price * 0.0025);
+        const minStep = 6.0;
         const whInfo = await axios.get(DISCORD_WEBHOOK, { timeout: 4000 }).catch(function() { return null; });
         if (whInfo && whInfo.data && typeof whInfo.data.name === 'string' && whInfo.data.name.indexOf('SG|') === 0) {
             const parts = whInfo.data.name.split('|');
@@ -38,7 +37,7 @@ async function sendDiscordAlert(data, isCron) {
         }
 
         const isBuy = data.action === 'MUA';
-        const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n• **Vĩ mô & VWAP:** ' + data.reasons.at(2) + '\n• **La bàn H4:** ' + data.reasons.at(-1) + '\n⏰ *Báo lúc ' + data.time + '*';
+        const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n• **Vĩ mô & VWAP:** ' + data.reasons.at(2) + '\n• **Chiến lược TP:** ' + data.reasons.at(-1) + '\n⏰ *Báo lúc ' + data.time + '*';
 
         await axios.post(DISCORD_WEBHOOK, { username: 'Spidey Bot', content: msg });
         await axios.patch(DISCORD_WEBHOOK, { name: 'SG|' + data.action + '|' + data.price + '|' + now }).catch(function() { return null; });
@@ -46,14 +45,13 @@ async function sendDiscordAlert(data, isCron) {
     } catch (e) { return { sent: false, reason: e.message }; }
 }
 
-
 function getSessionInfoVN(isR) {
     const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
     const t = d.getHours() + d.getMinutes() / 60, p = isR ? '[R-PRO] ' : '';
     if (t >= 4 && t < 6.5) return { name: 'GIAO PHIÊN', atrMult: 1.25, tpMult: 0.85, note: p + 'GIAO PHIÊN (04:00-06:30): Spread XM giãn rộng, hạn chế vào lệnh.' };
-    if (t >= 6.5 && t < 14) return { name: 'PHIÊN Á', atrMult: 0.95, tpMult: 0.85, note: p + 'PHIÊN Á (06:30-14:00): Biên độ hẹp, lọc chặt ADX >= 26 & ưu tiên chốt TP1.' };
-    if (t >= 14 && t < 19.5) return { name: 'PHIÊN ÂU', atrMult: 1.05, tpMult: 1.05, note: p + 'PHIÊN ÂU (14:00-19:30): Thanh khoản tốt (EUR/USD & Vàng chạy mượt).' };
-    if (t >= 19.5 && t <= 23.5) return { name: 'PHIÊN MỸ', atrMult: 1.3, tpMult: 1.25, note: p + 'PHIÊN MỸ (19:30-23:30): Sóng cực mạnh (Vàng & Dầu biến động lớn, nới SL chống quét).' };
+    if (t >= 6.5 && t < 14) return { name: 'PHIÊN Á', atrMult: 0.95, tpMult: 0.85, note: p + 'PHIÊN Á (06:30-14:00): Biên độ hẹp, lọc chặt ADX >= 26 (trừ Breakout) & ưu tiên chốt TP1.' };
+    if (t >= 14 && t < 19.5) return { name: 'PHIÊN ÂU', atrMult: 1.05, tpMult: 1.05, note: p + 'PHIÊN ÂU (14:00-19:30): Thanh khoản tốt, Vàng chạy mượt.' };
+    if (t >= 19.5 && t <= 23.5) return { name: 'PHIÊN MỸ', atrMult: 1.3, tpMult: 1.25, note: p + 'PHIÊN MỸ (19:30-23:30): Sóng cực mạnh, nới SL chống quét.' };
     return { name: 'CUỐI PHIÊN MỸ', atrMult: 0.9, tpMult: 0.9, note: p + 'CUỐI PHIÊN MỸ (23:30-04:00): Thanh khoản giảm dần, ưu tiên chốt lời.' };
 }
 
@@ -69,68 +67,78 @@ async function fetchDXYTrend() {
     } catch (e) { return null; }
 }
 
-async function fetchCandles(symbol, tf, limit) {
+async function fetchGoldCandles(tf, limit) {
     const hdr = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Cache-Control': 'no-cache' };
-    if (symbol === 'XAUUSD' || symbol === 'USOIL' || symbol === 'EURUSD') {
-        const iv = tf === 'M5' ? '5m' : (tf === 'M15' ? '15m' : '1h'), rg = tf === 'M5' ? '5d' : (tf === 'M15' ? '1mo' : (tf === 'H4' ? '3mo' : '2mo'));
-        const yTicker = symbol === 'USOIL' ? 'CL=F' : (symbol === 'EURUSD' ? 'EURUSD=X' : 'GC=F');
-        const yUrl = new URL('https://' + 'query1,finance,yahoo,com'.split(',').join('.') + '/' + ('v8,finance,chart,' + yTicker).split(',').join('/'));
-        yUrl.searchParams.set('interval', iv); yUrl.searchParams.set('range', rg); yUrl.searchParams.set('_t', Date.now());
-        const reqs = new Array();
-        reqs.push(axios.get(yUrl.toString(), { timeout: 6000, headers: hdr }).catch(function() { return null; }));
-        if (symbol === 'XAUUSD' || symbol === 'EURUSD') {
-            const base = symbol === 'XAUUSD' ? 'XAU' : 'EUR';
-            const sUrl = new URL('https://' + 'forex-data-feed,swissquote,com'.split(',').join('.') + '/' + ('public-quotes,bboquotes,instrument,' + base + ',USD').split(',').join('/'));
-            sUrl.searchParams.set('_t', Date.now());
-            reqs.push(axios.get(sUrl.toString(), { timeout: 5000, headers: hdr }).catch(function() { return null; }));
-        }
-        const res = await Promise.all(reqs);
-        const r1 = res.at(1);
-        const bid = (r1 && Array.isArray(r1.data) && r1.data.length > 0 && r1.data.at(0).spreadProfilePrices) ? parseFloat(r1.data.at(0).spreadProfilePrices.at(0).bid) : null;
-        const r0 = res.at(0);
-        const chartRes = (r0 && r0.data && r0.data.chart && Array.isArray(r0.data.chart.result)) ? r0.data.chart.result.at(0) : null;
-        const q = (chartRes && chartRes.indicators && Array.isArray(chartRes.indicators.quote)) ? chartRes.indicators.quote.at(0) : null;
+    const iv = tf === 'M5' ? '5m' : (tf === 'M15' ? '15m' : '1h');
+    const rg = tf === 'M5' ? '5d' : (tf === 'M15' ? '1mo' : (tf === 'H4' ? '3mo' : '2mo'));
 
-        if (q && Array.isArray(q.close) && q.close.length > 0) {
-            const fut = chartRes.meta ? chartRes.meta.regularMarketPrice : null;
-            const off = (bid && fut) ? (bid - fut) : 0;
-            let c = new Array();
-            for (let i = 0; i < q.close.length; i++) {
-                if (q.close.at(i) !== null && q.high.at(i) !== null && q.low.at(i) !== null) {
-                    c.push({ open: (q.open && q.open.at(i) !== null ? q.open.at(i) : q.close.at(i)) + off, high: q.high.at(i) + off, low: q.low.at(i) + off, close: q.close.at(i) + off, vol: (q.volume && q.volume.at(i) !== null ? q.volume.at(i) : 0) });
-                }
-            }
-            if (tf === 'H4') {
-                const h4 = new Array();
-                for (let j = 0; j < c.length; j += 4) {
-                    const ch = c.slice(j, j + 4);
-                    h4.push({ open: ch.at(0).open, high: Math.max.apply(null, ch.map(function(x) { return x.high; })), low: Math.min.apply(null, ch.map(function(x) { return x.low; })), close: ch.at(-1).close, vol: ch.reduce(function(a, b) { return a + (b.vol || 0); }, 0) });
-                }
-                c = h4;
-            }
-            if (c.length > 0) {
-                if (bid) c.at(-1).close = bid;
-                return c.slice(-limit);
+    const yUrl = new URL('https://' + 'query1,finance,yahoo,com'.split(',').join('.') + '/' + 'v8,finance,chart,GC=F'.split(',').join('/'));
+    yUrl.searchParams.set('interval', iv); yUrl.searchParams.set('range', rg); yUrl.searchParams.set('_t', Date.now());
+
+    const sUrl = new URL('https://' + 'forex-data-feed,swissquote,com'.split(',').join('.') + '/' + 'public-quotes,bboquotes,instrument,XAU,USD'.split(',').join('/'));
+    sUrl.searchParams.set('_t', Date.now());
+
+    const res = await Promise.all([
+        axios.get(yUrl.toString(), { timeout: 6000, headers: hdr }).catch(function() { return null; }),
+        axios.get(sUrl.toString(), { timeout: 5000, headers: hdr }).catch(function() { return null; })
+    ]);
+
+    const r1 = res.at(1);
+    const bid = (r1 && Array.isArray(r1.data) && r1.data.length > 0 && r1.data.at(0).spreadProfilePrices) ? parseFloat(r1.data.at(0).spreadProfilePrices.at(0).bid) : null;
+    const r0 = res.at(0);
+    const chartRes = (r0 && r0.data && r0.data.chart && Array.isArray(r0.data.chart.result)) ? r0.data.chart.result.at(0) : null;
+    const q = (chartRes && chartRes.indicators && Array.isArray(chartRes.indicators.quote)) ? chartRes.indicators.quote.at(0) : null;
+
+    if (q && Array.isArray(q.close) && q.close.length > 0) {
+        const fut = chartRes.meta ? chartRes.meta.regularMarketPrice : null;
+        const off = (bid && fut) ? (bid - fut) : 0;
+        let c = new Array();
+        for (let i = 0; i < q.close.length; i++) {
+            if (q.close.at(i) !== null && q.high.at(i) !== null && q.low.at(i) !== null) {
+                c.push({
+                    open: (q.open && q.open.at(i) !== null ? q.open.at(i) : q.close.at(i)) + off,
+                    high: q.high.at(i) + off,
+                    low: q.low.at(i) + off,
+                    close: q.close.at(i) + off,
+                    vol: (q.volume && q.volume.at(i) !== null ? q.volume.at(i) : 0)
+                });
             }
         }
-        if (symbol === 'XAUUSD') {
-            const fb = await fetchCandles('PAXGUSDT', tf, limit);
-            if (fb.length > 0 && bid) {
-                const off = bid - fb.at(-1).close;
-                return fb.map(function(x) { return { open: x.open + off, high: x.high + off, low: x.low + off, close: x.close + off, vol: x.vol }; });
+        if (tf === 'H4') {
+            const h4 = new Array();
+            for (let j = 0; j < c.length; j += 4) {
+                const ch = c.slice(j, j + 4);
+                h4.push({
+                    open: ch.at(0).open,
+                    high: Math.max.apply(null, ch.map(function(x) { return x.high; })),
+                    low: Math.min.apply(null, ch.map(function(x) { return x.low; })),
+                    close: ch.at(-1).close,
+                    vol: ch.reduce(function(a, b) { return a + (b.vol || 0); }, 0)
+                });
             }
-            return fb;
+            c = h4;
         }
-        throw new Error('Nguồn dữ liệu ' + symbol + ' đang tạm bảo trì');
+        if (c.length > 0) {
+            if (bid) c.at(-1).close = bid;
+            return c.slice(-limit);
+        }
     }
-    const sym = symbol === 'PAXGUSDT' ? 'PAXG-USDT' : symbol.replace('USDT', '-USDT'), tp = tf === 'M5' ? '5min' : (tf === 'H1' ? '1hour' : (tf === 'H4' ? '4hour' : '15min'));
+
+    const tp = tf === 'M5' ? '5min' : (tf === 'H1' ? '1hour' : (tf === 'H4' ? '4hour' : '15min'));
     const u = new URL('https://' + 'api,kucoin,com'.split(',').join('.') + '/' + 'api,v1,market,candles'.split(',').join('/'));
-    u.searchParams.set('type', tp); u.searchParams.set('symbol', sym);
+    u.searchParams.set('type', tp); u.searchParams.set('symbol', 'PAXG-USDT');
     const r = await axios.get(u.toString(), { timeout: 6000 });
     const list = (r.data && Array.isArray(r.data.data)) ? r.data.data : new Array();
-    return list.slice(0, limit).reverse().map(function(x) { return { open: parseFloat(x.at(1)), high: parseFloat(x.at(3)), low: parseFloat(x.at(4)), close: parseFloat(x.at(2)), vol: parseFloat(x.at(5) || 0) }; });
+    const fb = list.slice(0, limit).reverse().map(function(x) {
+        return { open: parseFloat(x.at(1)), high: parseFloat(x.at(3)), low: parseFloat(x.at(4)), close: parseFloat(x.at(2)), vol: parseFloat(x.at(5) || 0) };
+    });
+    if (fb.length > 0 && bid) {
+        const off = bid - fb.at(-1).close;
+        return fb.map(function(x) { return { open: x.open + off, high: x.high + off, low: x.low + off, close: x.close + off, vol: x.vol }; });
+    }
+    if (fb.length === 0) throw new Error('Nguồn dữ liệu XAUUSD đang tạm bảo trì');
+    return fb;
 }
-
 
 function emaArr(p, n) { const out = new Array(); if (!p || p.length === 0) return out; const k = 2 / (n + 1); out.push(p.at(0)); for (let i = 1; i < p.length; i++) out.push(p.at(i) * k + out.at(-1) * (1 - k)); return out; }
 function ema(p, n) { const a = emaArr(p, n); return a.length > 0 ? a.at(-1) : 0; }
@@ -143,15 +151,29 @@ function rsi(p, n) { n = n || 14; if (!p || p.length <= n) return 50; let g = 0,
 function atr(c, n) { n = n || 14; if (!c || c.length <= n) return 0; let s = 0; for (let i = c.length - n; i < c.length; i++) { const cur = c.at(i), prev = c.at(i - 1); s += Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close)); } return s / n; }
 function adx(c, n) { n = n || 14; if (!c || c.length < n * 2) return 22; let pDM = 0, mDM = 0, tr = 0; for (let i = c.length - n; i < c.length; i++) { const cur = c.at(i), prev = c.at(i - 1), up = cur.high - prev.high, dn = prev.low - cur.low; pDM += (up > dn && up > 0) ? up : 0; mDM += (dn > up && dn > 0) ? dn : 0; tr += Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close)); } if (tr === 0) return 20; const pDI = (pDM / tr) * 100, mDI = (mDM / tr) * 100; return Math.round((Math.abs(pDI - mDI) / (pDI + mDI || 1)) * 100); }
 
-async function runAnalysis(symbol, isR) {
-    const tasks = new Array(); tasks.push(fetchCandles(symbol, 'M5', 150)); tasks.push(fetchCandles(symbol, 'M15', 220)); tasks.push(fetchCandles(symbol, 'H1', 220)); tasks.push(fetchCandles(symbol, 'H4', 80)); tasks.push(fetchDXYTrend());
-    const all = await Promise.all(tasks), m5 = all.at(0), m15 = all.at(1), h1 = all.at(2), h4 = all.at(3), dxyDir = all.at(4);
+async function runAnalysis(isR) {
+    const all = await Promise.all([
+        fetchGoldCandles('M5', 150),
+        fetchGoldCandles('M15', 220),
+        fetchGoldCandles('H1', 220),
+        fetchGoldCandles('H4', 80),
+        fetchDXYTrend()
+    ]);
+    const m5 = all.at(0), m15 = all.at(1), h1 = all.at(2), h4 = all.at(3), dxyDir = all.at(4);
     const c5 = m5.map(function(x) { return x.close; }), c15 = m15.map(function(x) { return x.close; }), c1h = h1.map(function(x) { return x.close; }), c4h = h4.map(function(x) { return x.close; });
-    const pr = c5.at(-1), session = getSessionInfoVN(isR), isGold = (symbol === 'XAUUSD' || symbol === 'PAXGUSDT');
-    const up5 = ema(c5, 20) > ema(c5, 50) && pr >= ema(c5, 50), up15 = ema(c15, 20) > ema(c15, 50), up1h = ema(c1h, 20) > ema(c1h, 50), up4h = pr > ema(c4h, 20);
-    const above200_15 = pr > ema(c15, 200), above200_1h = pr > ema(c1h, 200);
-    const mc15 = macdHist(c15), rVal5 = rsi(c5, 14), rVal15 = rsi(c15, 14), adxVal15 = adx(m15, 14), a5 = atr(m5, 14) || pr * 0.001, a15 = atr(m15, 14) || pr * 0.002;
-    const isBuy = isGold ? up15 : up5, ok200 = (isBuy === above200_15) && (isBuy === above200_1h), okMacd = isBuy ? mc15.hist > 0 : mc15.hist < 0;
+
+    const pr = c5.at(-1), session = getSessionInfoVN(isR);
+    const up5 = ema(c5, 20) > ema(c5, 50) && pr >= ema(c5, 50);
+    const up15 = ema(c15, 20) > ema(c15, 50);
+    const up1h = ema(c1h, 20) > ema(c1h, 50);
+    const up4h = pr > ema(c4h, 20);
+    const ema200_15 = ema(c15, 200), ema200_1h = ema(c1h, 200);
+    const above200_15 = pr > ema200_15, above200_1h = pr > ema200_1h;
+    const mc15 = macdHist(c15), rVal5 = rsi(c5, 14), rVal15 = rsi(c15, 14), adxVal15 = adx(m15, 14), a15 = atr(m15, 14) || pr * 0.002;
+
+    const isBuy = up15;
+    const ok200 = (isBuy === above200_15) && (isBuy === above200_1h);
+    const okMacd = isBuy ? mc15.hist > 0 : mc15.hist < 0;
     const whale15 = checkWhale(m15, isBuy), whale60 = checkWhale(h1, isBuy), dowOk = checkDow(m15, isBuy), pat = detectPattern(m5, isBuy);
 
     const vwapVal = calcVWAP(m15), okVwap = isBuy ? (pr >= vwapVal) : (pr <= vwapVal);
@@ -161,28 +183,29 @@ async function runAnalysis(symbol, isR) {
 
     const lastM15 = m15.at(-1), prevM15 = m15.at(-2);
     const candleOk = isBuy ? (lastM15.close > lastM15.open || prevM15.close > prevM15.open) : (lastM15.close < lastM15.open || prevM15.close < prevM15.open);
-    
+
     const bodies15 = m15.slice(-12, -2).map(function(x) { return Math.abs(x.close - x.open); });
     const avgBody15 = bodies15.reduce(function(a, b) { return a + b; }, 0) / (bodies15.length || 1);
     const b1 = Math.abs(lastM15.close - lastM15.open), b2 = Math.abs(prevM15.close - prevM15.open);
-    const isBreakout = (b1 > avgBody15 * 1.8 && (isBuy ? lastM15.close > lastM15.open : lastM15.close < lastM15.open)) || (b2 > avgBody15 * 1.8 && (isBuy ? prevM15.close > prevM15.open : prevM15.close < prevM15.open));
+    const isBreakout = (b1 > avgBody15 * 1.75 && (isBuy ? lastM15.close > lastM15.open : lastM15.close < lastM15.open)) || (b2 > avgBody15 * 1.75 && (isBuy ? prevM15.close > prevM15.open : prevM15.close < prevM15.open));
     const hasShelf = isBuy ? (lastM15.low >= prevM15.low && (lastM15.close - lastM15.low) > b1 * 0.5) : (lastM15.high <= prevM15.high && (lastM15.high - lastM15.close) > b1 * 0.5);
 
     const minAdx = (session.name === 'PHIÊN Á' && !isBreakout) ? 26 : 20;
     const isSideway = adxVal15 < minAdx && !isBreakout;
 
-    // Phương pháp hỗ trợ khi chưa vượt EMA200: Bắt sóng hồi khi còn dư địa rộng tới EMA200 + Cấu trúc Dow đạt + Lực mạnh
-    const ema200_15 = ema(c15, 200);
+    // Phương pháp 1.5 ATR hỗ trợ bắt sóng hồi khi chưa vượt EMA200
     const distTo200 = Math.abs(ema200_15 - pr);
-    const hasRoomTo200 = distTo200 >= a15 * 1.5; // Dư địa tối thiểu 1.5 ATR M15 trước khi chạm EMA200
-    const counterTrendOk = isBreakout && dowOk && hasRoomTo200 && (up5 === up15) && (up15 === up1h) && adxVal15 >= 24;
+    const hasRoomTo200 = distTo200 >= a15 * 1.5;
+    const h1Aligned = (up15 === up1h) || (isBreakout && (isBuy ? pr > ema(c1h, 20) : pr < ema(c1h, 20)));
+    const counterTrendOk = isBreakout && dowOk && hasRoomTo200 && (up5 === up15) && h1Aligned && adxVal15 >= 24;
 
     const smart200 = ok200 || (isBreakout && (isBuy === above200_15)) || counterTrendOk;
-    const coreTrendOk = (up15 === up1h) && smart200 && candleOk;
+    const coreTrendOk = h1Aligned && smart200 && candleOk;
     const isOver = isBuy ? (rVal5 >= 74 || rVal15 >= 76) : (rVal5 <= 26 || rVal15 <= 24);
     const isWait = isR && (isSideway || !coreTrendOk || session.name === 'GIAO PHIÊN');
 
-    const conf = Math.max(40, Math.min((isR ? 48 : 52) + (coreTrendOk ? 14 : -6) + (isBreakout ? 7 : 0) + (hasShelf ? 5 : 0) + (okDxy && dxyDir ? 6 : (dxyDir ? -5 : 0)) + (okVwap ? 4 : -3) + (nearPool ? -4 : 2) + (up5 === up15 ? 5 : 0) + (dowOk ? 5 : -3) + (whale15 ? 4 : 0) + (whale60 ? 4 : 0) + (okMacd ? 4 : -3) + (pat ? 4 : 0) + (isBuy === up4h ? 4 : 0) + (isSideway ? -12 : 4) + (isOver ? -6 : 0) + (counterTrendOk && !ok200 ? -4 : 0), 96));
+    const isCounter200 = counterTrendOk && !(isBuy === above200_15);
+    const conf = Math.max(40, Math.min((isR ? 48 : 52) + (coreTrendOk ? 14 : -6) + (isBreakout ? 8 : 0) + (hasShelf ? 5 : 0) + (okDxy && dxyDir ? 6 : (dxyDir ? -5 : 0)) + (okVwap ? 4 : -3) + (nearPool ? -4 : 2) + (up5 === up15 ? 5 : 0) + (dowOk ? 5 : -3) + (whale15 ? 4 : 0) + (whale60 ? 4 : 0) + (okMacd ? 4 : -3) + (pat ? 4 : 0) + (isBuy === up4h ? 4 : 0) + (isSideway ? -12 : 4) + (isOver ? -4 : 0) + (isCounter200 ? -4 : 0), 96));
 
     const ema20_15 = ema(c15, 20);
     const isStretched = Math.abs(pr - ema20_15) > a15 * 1.8 && !hasShelf;
@@ -197,54 +220,108 @@ async function runAnalysis(symbol, isR) {
 
     const sl = +(isBuy ? e1 - baseAtr * 2.2 : e2 + baseAtr * 2.2).toFixed(dec);
     const risk = Math.abs(mid - sl);
-    const t1 = +(isBuy ? mid + risk * 1.1 * session.tpMult : mid - risk * 1.1 * session.tpMult).toFixed(dec);
+
+    // Kẹp trần TP1 trước tường EMA200 khi đánh sóng hồi dưới EMA200, giữ nguyên TP2/TP3 cho trường hợp breakout gồng xa
+    let rawT1 = isBuy ? mid + risk * 1.1 * session.tpMult : mid - risk * 1.1 * session.tpMult;
+    if (isCounter200) {
+        const safeCap = isBuy ? (ema200_15 - a15 * 0.2) : (ema200_15 + a15 * 0.2);
+        if (isBuy && rawT1 > safeCap && safeCap > mid + risk * 0.5) rawT1 = safeCap;
+        if (!isBuy && rawT1 < safeCap && safeCap < mid - risk * 0.5) rawT1 = safeCap;
+    }
+
+    const t1 = +rawT1.toFixed(dec);
     const t2 = +(isBuy ? mid + risk * 1.8 * session.tpMult : mid - risk * 1.8 * session.tpMult).toFixed(dec);
     const t3 = +(isBuy ? mid + risk * 2.6 * session.tpMult : mid - risk * 2.6 * session.tpMult).toFixed(dec);
     const rr = risk > 0 ? (Math.abs(t2 - mid) / risk).toFixed(1) : '1.8';
     const okH4 = (isBuy && up4h) || (!isBuy && !up4h);
+    const strongMomentum = okMacd && mc15.growing && adxVal15 >= 25 && (up5 === up15) && h1Aligned;
 
-    const isCounter200 = counterTrendOk && !(isBuy === above200_15);
     const statusNote = isSideway
         ? 'CẢNH BÁO SIDEWAY (ADX M15: ' + adxVal15 + ' < ' + minAdx + '): Biên độ yếu, dễ quét 2 đầu — CHỜ.'
         : (!smart200
-            ? 'CẢNH BÁO EMA 200: Giá ngược xu hướng lớn EMA200 & chưa đủ dư địa sóng hồi.'
+            ? 'CẢNH BÁO EMA 200: Giá ngược xu hướng lớn EMA200 & chưa đủ dư địa 1.5 ATR.'
             : (!candleOk
                 ? 'CHỜ NẾN XÁC NHẬN M15: Giá đang hồi ngược chiều lệnh — không vào đuổi.'
-                : (!(up15 === up1h)
+                : (!h1Aligned
                     ? 'CHỜ ĐỒNG THUẬN M15-H1: Sóng trung hạn chưa cùng chiều.'
                     : (isCounter200
-                        ? 'SÓNG HỒI DƯỚI EMA200 (Cách EMA200: ' + distTo200.toFixed(1) + ' giá): Đủ dư địa ăn TP1/TP2 chiều ' + (isBuy ? 'MUA.' : 'BÁN.')
+                        ? 'SÓNG HỒI 1.5 ATR DƯỚI EMA200 (Cách EMA200: ' + distTo200.toFixed(1) + ' giá): Đủ dư địa ăn TP1 trước cản chiều ' + (isBuy ? 'MUA.' : 'BÁN.')
                         : (isStretched
                             ? 'XÁC NHẬN R-PRO (Đã lùi Entry sát EMA20 chống đuổi giá): Chiều ' + (isBuy ? 'MUA.' : 'BÁN.')
                             : 'XÁC NHẬN FULL GIÁP (ADX ' + adxVal15 + ' + Nến M15 + EMA200): Đủ điều kiện chiều ' + (isBuy ? 'MUA.' : 'BÁN.'))))));
 
+    const macroNote = 'DXY H1: ' + (!dxyDir ? 'Ổn định' : (okDxy ? 'THUẬN CHIỀU (' + dxyDir + ')' : 'NGƯỢC CHIỀU (' + dxyDir + ')')) + ' | VWAP: ' + (okVwap ? 'ĐẠT' : 'LỆCH') + ' | Thanh khoản 24h: ' + (nearPool ? 'SÁT ĐỈNH/ĐÁY (Cẩn trọng quét râu).' : 'Thông thoáng.');
 
-    const reasonArr = new Array();
-    reasonArr.push(session.note); reasonArr.push(statusNote); reasonArr.push(macroNote);
-    reasonArr.push('Cá mập 15p: ' + (whale15 ? 'CÓ DÒNG TIỀN' : 'Bình thường') + ' | Cá mập 60p: ' + (whale60 ? 'CÓ DÒNG TIỀN' : 'Bình thường') + ' | Dow M15: ' + (dowOk ? 'ĐẠT' : 'LỆCH') + '.');
-    reasonArr.push('EMA200: ' + (ok200 ? 'THUẬN' : 'NGƯỢC') + ' | MACD M15: ' + (okMacd ? (mc15.growing ? 'TĂNG TỐC' : 'GIẢM TỐC') : 'LỆCH PHA') + (pat ? ' | Nến: ' + pat + '.' : '.'));
-    reasonArr.push('EMA Đa khung: M5 ' + (up5 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal5 + ') | M15 ' + (up15 ? 'TĂNG' : 'GIẢM') + ' | H1 ' + (up1h ? 'TĂNG' : 'GIẢM') + ' | H4 ' + h4Tip);
-    return { symbol: symbol, action: isWait ? 'CHỜ' : (isBuy ? 'MUA' : 'BÁN'), trendDir: isBuy ? 'MUA' : 'BÁN', isWait: isWait, source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : (isGold ? 'RADAR + SNIPER PRO' : 'RADAR ĐA KHUNG'), time: getTimeFullVN(), price: pr, decimals: dec, confidence: conf, levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr }, reasons: reasonArr, quota: quotaState };
+        let tpStrategyTip = '';
+    if (isCounter200) {
+        tpStrategyTip = strongMomentum
+            ? 'DƯỚI EMA200 NHƯNG XUNG LƯỢNG MẠNH: Chốt chắc TP1 (' + t1 + ') trước EMA200 (' + ema200_15.toFixed(2) + '); nếu nến M15 phá vỡ & đóng cửa vượt EMA200 thì dời SL hòa vốn gồng tiếp TP2 (' + t2 + ') – TP3 (' + t3 + ').'
+            : 'ĐÁNH HỒI DƯỚI EMA200: Ưu tiên chốt gọn tại TP1 (' + t1 + ') ngay dưới cản EMA200 (' + ema200_15.toFixed(2) + ').';
+    } else if (okH4 || strongMomentum) {
+        tpStrategyTip = 'XU HƯỚNG THUẬN CHIỀU MẠNH (H4 ' + (okH4 ? 'THUẬN' : 'ĐANG ĐẢO') + ' + MACD TĂNG TỐC): Gợi ý gồng TP2 (' + t2 + ') – TP3 (' + t3 + '), dời SL về hòa vốn sau khi khớp TP1 (' + t1 + ').';
+    } else {
+        tpStrategyTip = 'NGƯỢC SÓNG H4 (Đánh hồi trung hạn): Gợi ý chốt chắc tại TP1 (' + t1 + '), chỉ gồng TP2 (' + t2 + ') khi đã kéo SL hòa vốn.';
+    }
+
+    const reasonArr = [
+        session.note,
+        statusNote,
+        macroNote,
+        'Cá mập 15p: ' + (whale15 ? 'CÓ DÒNG TIỀN' : 'Bình thường') + ' | Cá mập 60p: ' + (whale60 ? 'CÓ DÒNG TIỀN' : 'Bình thường') + ' | Dow M15: ' + (dowOk ? 'ĐẠT' : 'LỆCH') + '.',
+        'EMA200 M15: ' + ema200_15.toFixed(2) + ' (' + (smart200 ? 'ĐẠT' : 'CẢN') + ') | MACD M15: ' + (okMacd ? (mc15.growing ? 'TĂNG TỐC' : 'GIẢM TỐC') : 'LỆCH PHA') + (pat ? ' | Nến: ' + pat + '.' : '.'),
+        'EMA Đa khung: M5 ' + (up5 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal5 + ') | M15 ' + (up15 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal15 + ') | H1 ' + (up1h ? 'TĂNG' : 'GIẢM') + ' | ' + tpStrategyTip
+    ];
+
+    return {
+        symbol: 'XAUUSD',
+        action: isWait ? 'CHỜ' : (isBuy ? 'MUA' : 'BÁN'),
+        trendDir: isBuy ? 'MUA' : 'BÁN',
+        isWait: isWait,
+        source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : 'RADAR + SNIPER PRO',
+        time: getTimeFullVN(),
+        price: pr,
+        decimals: dec,
+        confidence: conf,
+        levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr },
+        reasons: reasonArr,
+        quota: quotaState
+    };
 }
 
 async function processAnalyze(req, res, forceR) {
-    const symbol = (req.body && req.body.symbol) ? req.body.symbol : 'XAUUSD', isR = forceR || (req.body && req.body.mode === 'R');
-    try { const result = await runAnalysis(symbol, isR); res.json(result); } catch (e) { res.status(500).json({ error: 'Lỗi API: ' + e.message }); }
+    const isR = forceR || (req.body && req.body.mode === 'R');
+    try {
+        const result = await runAnalysis(isR);
+        res.json(result);
+    } catch (e) {
+        res.status(500).json({ error: 'Lỗi API: ' + e.message });
+    }
 }
 
 app.get('/', function(req, res) { res.sendFile(path.join(process.cwd(), 'public', 'index.html')); });
 app.post('/api/analyze', function(req, res) { return processAnalyze(req, res, false); });
 app.post('/api/r-analyze', function(req, res) { return processAnalyze(req, res, true); });
+
 app.get('/api/cron', async function(req, res) {
-    const sym = req.query.symbol || 'XAUUSD';
-    try { const result = await runAnalysis(sym, true); const dRes = await sendDiscordAlert(result, true); res.json({ ok: true, symbol: sym, action: result.action, confidence: result.confidence, discord: dRes, time: result.time }); } catch (e) { res.status(500).json({ error: e.message }); }
+    try {
+        const result = await runAnalysis(true);
+        const dRes = await sendDiscordAlert(result, true);
+        res.json({ ok: true, symbol: 'XAUUSD', action: result.action, confidence: result.confidence, discord: dRes, time: result.time });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
 });
+
 app.get('/api/test-discord', async function(req, res) {
     try {
         if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return res.json({ ok: false, error: 'Chưa gắn link Webhook Discord!' });
         await axios.post(DISCORD_WEBHOOK, { content: '✅ **Kết nối thành công từ Scan-gold!** Lúc ' + getTimeFullVN() });
         res.json({ ok: true, message: 'Đã gửi tin nhắn test về Discord!' });
-    } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+    } catch (e) {
+        res.status(500).json({ ok: false, error: e.message });
+    }
 });
+
 if (require.main === module) app.listen(PORT);
 module.exports = app;
+
