@@ -70,34 +70,67 @@ async function fetchDXYTrend() {
 }
 
 async function fetchCandles(symbol, tf, limit) {
-    const hdr = { 'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache' };
+    const hdr = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Cache-Control': 'no-cache' };
     if (symbol === 'XAUUSD' || symbol === 'USOIL' || symbol === 'EURUSD') {
         const iv = tf === 'M5' ? '5m' : (tf === 'M15' ? '15m' : '1h'), rg = tf === 'M5' ? '5d' : (tf === 'M15' ? '1mo' : (tf === 'H4' ? '3mo' : '2mo'));
         const yTicker = symbol === 'USOIL' ? 'CL=F' : (symbol === 'EURUSD' ? 'EURUSD=X' : 'GC=F');
         const yUrl = new URL('https://' + 'query1,finance,yahoo,com'.split(',').join('.') + '/' + ('v8,finance,chart,' + yTicker).split(',').join('/'));
         yUrl.searchParams.set('interval', iv); yUrl.searchParams.set('range', rg); yUrl.searchParams.set('_t', Date.now());
-        const reqs = new Array(); reqs.push(axios.get(yUrl.toString(), { timeout: 6000, headers: hdr }));
+        const reqs = new Array();
+        reqs.push(axios.get(yUrl.toString(), { timeout: 6000, headers: hdr }).catch(function() { return null; }));
         if (symbol === 'XAUUSD' || symbol === 'EURUSD') {
             const base = symbol === 'XAUUSD' ? 'XAU' : 'EUR';
             const sUrl = new URL('https://' + 'forex-data-feed,swissquote,com'.split(',').join('.') + '/' + ('public-quotes,bboquotes,instrument,' + base + ',USD').split(',').join('/'));
             sUrl.searchParams.set('_t', Date.now());
             reqs.push(axios.get(sUrl.toString(), { timeout: 5000, headers: hdr }).catch(function() { return null; }));
         }
-        const res = await Promise.all(reqs), r0 = res.at(0).data.chart.result.at(0), q = r0.indicators.quote.at(0), fut = r0.meta.regularMarketPrice;
-        const r1 = res.at(1), bid = (r1 && Array.isArray(r1.data) && r1.data.length > 0 && r1.data.at(0).spreadProfilePrices) ? parseFloat(r1.data.at(0).spreadProfilePrices.at(0).bid) : null;
-        const off = (bid && fut) ? (bid - fut) : 0;
-        let c = new Array();
-        for (let i = 0; i < q.close.length; i++) if (q.close.at(i) !== null && q.high.at(i) !== null && q.low.at(i) !== null) c.push({ open: (q.open && q.open.at(i) !== null ? q.open.at(i) : q.close.at(i)) + off, high: q.high.at(i) + off, low: q.low.at(i) + off, close: q.close.at(i) + off, vol: (q.volume && q.volume.at(i) !== null ? q.volume.at(i) : 0) });
-        if (tf === 'H4') { const h4 = new Array(); for (let j = 0; j < c.length; j += 4) { const ch = c.slice(j, j + 4); h4.push({ open: ch.at(0).open, high: Math.max.apply(null, ch.map(function(x) { return x.high; })), low: Math.min.apply(null, ch.map(function(x) { return x.low; })), close: ch.at(-1).close, vol: ch.reduce(function(a, b) { return a + (b.vol || 0); }, 0) }); } c = h4; }
-        if (c.length > 0 && bid) c.at(-1).close = bid;
-        return c.slice(-limit);
+        const res = await Promise.all(reqs);
+        const r1 = res.at(1);
+        const bid = (r1 && Array.isArray(r1.data) && r1.data.length > 0 && r1.data.at(0).spreadProfilePrices) ? parseFloat(r1.data.at(0).spreadProfilePrices.at(0).bid) : null;
+        const r0 = res.at(0);
+        const chartRes = (r0 && r0.data && r0.data.chart && Array.isArray(r0.data.chart.result)) ? r0.data.chart.result.at(0) : null;
+        const q = (chartRes && chartRes.indicators && Array.isArray(chartRes.indicators.quote)) ? chartRes.indicators.quote.at(0) : null;
+
+        if (q && Array.isArray(q.close) && q.close.length > 0) {
+            const fut = chartRes.meta ? chartRes.meta.regularMarketPrice : null;
+            const off = (bid && fut) ? (bid - fut) : 0;
+            let c = new Array();
+            for (let i = 0; i < q.close.length; i++) {
+                if (q.close.at(i) !== null && q.high.at(i) !== null && q.low.at(i) !== null) {
+                    c.push({ open: (q.open && q.open.at(i) !== null ? q.open.at(i) : q.close.at(i)) + off, high: q.high.at(i) + off, low: q.low.at(i) + off, close: q.close.at(i) + off, vol: (q.volume && q.volume.at(i) !== null ? q.volume.at(i) : 0) });
+                }
+            }
+            if (tf === 'H4') {
+                const h4 = new Array();
+                for (let j = 0; j < c.length; j += 4) {
+                    const ch = c.slice(j, j + 4);
+                    h4.push({ open: ch.at(0).open, high: Math.max.apply(null, ch.map(function(x) { return x.high; })), low: Math.min.apply(null, ch.map(function(x) { return x.low; })), close: ch.at(-1).close, vol: ch.reduce(function(a, b) { return a + (b.vol || 0); }, 0) });
+                }
+                c = h4;
+            }
+            if (c.length > 0) {
+                if (bid) c.at(-1).close = bid;
+                return c.slice(-limit);
+            }
+        }
+        if (symbol === 'XAUUSD') {
+            const fb = await fetchCandles('PAXGUSDT', tf, limit);
+            if (fb.length > 0 && bid) {
+                const off = bid - fb.at(-1).close;
+                return fb.map(function(x) { return { open: x.open + off, high: x.high + off, low: x.low + off, close: x.close + off, vol: x.vol }; });
+            }
+            return fb;
+        }
+        throw new Error('Nguồn dữ liệu ' + symbol + ' đang tạm bảo trì');
     }
     const sym = symbol === 'PAXGUSDT' ? 'PAXG-USDT' : symbol.replace('USDT', '-USDT'), tp = tf === 'M5' ? '5min' : (tf === 'H1' ? '1hour' : (tf === 'H4' ? '4hour' : '15min'));
     const u = new URL('https://' + 'api,kucoin,com'.split(',').join('.') + '/' + 'api,v1,market,candles'.split(',').join('/'));
     u.searchParams.set('type', tp); u.searchParams.set('symbol', sym);
     const r = await axios.get(u.toString(), { timeout: 6000 });
-    return r.data.data.slice(0, limit).reverse().map(function(x) { return { open: parseFloat(x.at(1)), high: parseFloat(x.at(3)), low: parseFloat(x.at(4)), close: parseFloat(x.at(2)), vol: parseFloat(x.at(5) || 0) }; });
+    const list = (r.data && Array.isArray(r.data.data)) ? r.data.data : new Array();
+    return list.slice(0, limit).reverse().map(function(x) { return { open: parseFloat(x.at(1)), high: parseFloat(x.at(3)), low: parseFloat(x.at(4)), close: parseFloat(x.at(2)), vol: parseFloat(x.at(5) || 0) }; });
 }
+
 
 function emaArr(p, n) { const out = new Array(); if (!p || p.length === 0) return out; const k = 2 / (n + 1); out.push(p.at(0)); for (let i = 1; i < p.length; i++) out.push(p.at(i) * k + out.at(-1) * (1 - k)); return out; }
 function ema(p, n) { const a = emaArr(p, n); return a.length > 0 ? a.at(-1) : 0; }
