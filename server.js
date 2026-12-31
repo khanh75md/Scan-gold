@@ -2,10 +2,67 @@ const express = require('express');
 const axios = require('axios');
 const cors = require('cors');
 const path = require('path');
+const fs = require('fs');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const DISCORD_WEBHOOK = process.env.DISCORD_WEBHOOK;
+
+// --- CẤU HÌNH TỰ ĐỘNG XÓA TIN NHẮN DISCORD SAU 24H ---
+const DELETE_QUEUE_FILE = path.join(process.cwd(), 'discord_delete_queue.json');
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+function loadDeleteQueue() {
+    try {
+        if (!fs.existsSync(DELETE_QUEUE_FILE)) return [];
+        return JSON.parse(fs.readFileSync(DELETE_QUEUE_FILE, 'utf8'));
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveDeleteQueue(queue) {
+    try {
+        fs.writeFileSync(DELETE_QUEUE_FILE, JSON.stringify(queue, null, 2));
+    } catch (e) {
+        console.error('Lỗi lưu hàng đợi xóa Discord:', e.message);
+    }
+}
+
+async function cleanOldDiscordMessages() {
+    if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return;
+    const queue = loadDeleteQueue();
+    if (queue.length === 0) return;
+
+    const now = Date.now();
+    const remaining = [];
+    let changed = false;
+
+    for (const item of queue) {
+        if (now >= item.deleteAt) {
+            try {
+                await axios.delete(DISCORD_WEBHOOK + '/messages/' + item.messageId, { timeout: 5000 });
+                changed = true;
+            } catch (err) {
+                if (err.response && err.response.status === 404) {
+                    changed = true;
+                } else {
+                    remaining.push(item);
+                }
+            }
+        } else {
+            remaining.push(item);
+        }
+    }
+
+    if (changed) {
+        saveDeleteQueue(remaining);
+    }
+}
+
+cleanOldDiscordMessages();
+setInterval(cleanOldDiscordMessages, 5 * 60 * 1000);
+// ----------------------------------------------------
 
 app.use(cors());
 app.use(express.json());
@@ -39,11 +96,18 @@ async function sendDiscordAlert(data, isCron) {
         const isBuy = data.action === 'MUA';
         const msg = (isBuy ? '🟢 **TÍN HIỆU MUA: ' : '🔴 **TÍN HIỆU BÁN: ') + data.symbol + '** (' + data.confidence + '%)\n• **Nguồn:** ' + data.source + '\n• **Entry:** ' + data.levels.entryLow + ' – ' + data.levels.entryHigh + '\n• **SL:** ' + data.levels.sl + ' | **R:R:** ' + data.levels.rr + '\n• **TP:** `' + data.levels.tp1 + '` · `' + data.levels.tp2 + '` · `' + data.levels.tp3 + '`\n• **Nhận định:** ' + data.reasons.at(1) + '\n• **Vĩ mô & VWAP:** ' + data.reasons.at(2) + '\n• **Chiến lược TP:** ' + data.reasons.at(-1) + '\n⏰ *Báo lúc ' + data.time + '*';
 
-        await axios.post(DISCORD_WEBHOOK, { username: 'Spidey Bot', content: msg });
+        const postRes = await axios.post(DISCORD_WEBHOOK + '?wait=true', { username: 'Spidey Bot', content: msg });
+        if (postRes && postRes.data && postRes.data.id) {
+            const queue = loadDeleteQueue();
+            queue.push({ messageId: postRes.data.id, deleteAt: now + ONE_DAY_MS });
+            saveDeleteQueue(queue);
+        }
+
         await axios.patch(DISCORD_WEBHOOK, { name: 'SG|' + data.action + '|' + data.price + '|' + now }).catch(function() { return null; });
         return { sent: true };
     } catch (e) { return { sent: false, reason: e.message }; }
 }
+
 
 function getSessionInfoVN(isR) {
     const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
