@@ -163,15 +163,28 @@ async function runAnalysis(isR) {
     const c5 = m5.map(function(x) { return x.close; }), c15 = m15.map(function(x) { return x.close; }), c1h = h1.map(function(x) { return x.close; }), c4h = h4.map(function(x) { return x.close; });
 
     const pr = c5.at(-1), session = getSessionInfoVN(isR);
+    const ema20_15 = ema(c15, 20), ema50_15 = ema(c15, 50);
     const up5 = ema(c5, 20) > ema(c5, 50) && pr >= ema(c5, 50);
-    const up15 = ema(c15, 20) > ema(c15, 50);
+    const up15 = ema20_15 > ema50_15;
     const up1h = ema(c1h, 20) > ema(c1h, 50);
     const up4h = pr > ema(c4h, 20);
     const ema200_15 = ema(c15, 200), ema200_1h = ema(c1h, 200);
     const above200_15 = pr > ema200_15, above200_1h = pr > ema200_1h;
     const mc15 = macdHist(c15), rVal5 = rsi(c5, 14), rVal15 = rsi(c15, 14), adxVal15 = adx(m15, 14), a15 = atr(m15, 14) || pr * 0.002;
 
-    const isBuy = up15;
+    // 1. Tính toán nến M15 & Phát hiện cú sập/bật đảo chiều sớm (Early Flip)
+    const lastM15 = m15.at(-1), prevM15 = m15.at(-2);
+    const bodies15 = m15.slice(-12, -2).map(function(x) { return Math.abs(x.close - x.open); });
+    const avgBody15 = bodies15.reduce(function(a, b) { return a + b; }, 0) / (bodies15.length || 1);
+    const b1 = Math.abs(lastM15.close - lastM15.open), b2 = Math.abs(prevM15.close - prevM15.open);
+
+    const earlySellFlip = up15 && (pr < ema20_15) && (lastM15.close < lastM15.open) && (b1 > avgBody15 * 1.6) && checkWhale(m15, false);
+    const earlyBuyFlip  = !up15 && (pr > ema20_15) && (lastM15.close > lastM15.open) && (b1 > avgBody15 * 1.6) && checkWhale(m15, true);
+    const isEarlyFlip   = earlySellFlip || earlyBuyFlip;
+
+    // 2. Xác định chiều giao dịch linh hoạt (Ưu tiên đảo chiều sớm nếu cá mập xả/gom mạnh)
+    const isBuy = earlySellFlip ? false : (earlyBuyFlip ? true : up15);
+
     const ok200 = (isBuy === above200_15) && (isBuy === above200_1h);
     const okMacd = isBuy ? mc15.hist > 0 : mc15.hist < 0;
     const whale15 = checkWhale(m15, isBuy), whale60 = checkWhale(h1, isBuy), dowOk = checkDow(m15, isBuy), pat = detectPattern(m5, isBuy);
@@ -181,37 +194,36 @@ async function runAnalysis(isR) {
     const h24 = h1.slice(-24), hi24 = Math.max.apply(null, h24.map(function(x) { return x.high; })), lo24 = Math.min.apply(null, h24.map(function(x) { return x.low; }));
     const nearPool = isBuy ? ((hi24 - pr) < a15 * 1.2) : ((pr - lo24) < a15 * 1.2);
 
-    const lastM15 = m15.at(-1), prevM15 = m15.at(-2);
     const candleOk = isBuy ? (lastM15.close > lastM15.open || prevM15.close > prevM15.open) : (lastM15.close < lastM15.open || prevM15.close < prevM15.open);
-
-    const bodies15 = m15.slice(-12, -2).map(function(x) { return Math.abs(x.close - x.open); });
-    const avgBody15 = bodies15.reduce(function(a, b) { return a + b; }, 0) / (bodies15.length || 1);
-    const b1 = Math.abs(lastM15.close - lastM15.open), b2 = Math.abs(prevM15.close - prevM15.open);
     const isBreakout = (b1 > avgBody15 * 1.75 && (isBuy ? lastM15.close > lastM15.open : lastM15.close < lastM15.open)) || (b2 > avgBody15 * 1.75 && (isBuy ? prevM15.close > prevM15.open : prevM15.close < prevM15.open));
     const hasShelf = isBuy ? (lastM15.low >= prevM15.low && (lastM15.close - lastM15.low) > b1 * 0.5) : (lastM15.high <= prevM15.high && (lastM15.high - lastM15.close) > b1 * 0.5);
 
     const minAdx = (session.name === 'PHIÊN Á' && !isBreakout) ? 26 : 20;
     const isSideway = adxVal15 < minAdx && !isBreakout;
 
+    // 3. Kích hoạt chân sóng cá mập (Bắt nhịp như vùng 3521 hoặc sập ngược từ đỉnh)
+    const isFreshBreakout = (isBreakout || isEarlyFlip) && Math.abs(pr - ema20_15) <= a15 * 1.6;
+    const isHealthyRsi = isBuy ? (rVal15 >= 52 && rVal15 <= 69) : (rVal15 <= 48 && rVal15 >= 31);
+    const earlyWhaleIgnition = isFreshBreakout && whale15 && okVwap && isHealthyRsi && (up5 === isBuy) && candleOk;
+
     // Phương pháp 1.5 ATR hỗ trợ bắt sóng hồi khi chưa vượt EMA200
     const distTo200 = Math.abs(ema200_15 - pr);
     const hasRoomTo200 = distTo200 >= a15 * 1.5;
-    const h1Aligned = (up15 === up1h) || (isBreakout && (isBuy ? pr > ema(c1h, 20) : pr < ema(c1h, 20)));
-    const counterTrendOk = isBreakout && dowOk && hasRoomTo200 && (up5 === up15) && h1Aligned && adxVal15 >= 24;
+    const h1Aligned = (isBuy === up1h) || ((isBreakout || isEarlyFlip) && (isBuy ? pr > ema(c1h, 20) : pr < ema(c1h, 20))) || earlyWhaleIgnition;
+    const counterTrendOk = (isBreakout || isEarlyFlip) && dowOk && hasRoomTo200 && (up5 === isBuy) && h1Aligned && adxVal15 >= 24;
 
-    const smart200 = ok200 || (isBreakout && (isBuy === above200_15)) || counterTrendOk;
+    const smart200 = ok200 || ((isBreakout || isEarlyFlip) && (isBuy === above200_15)) || counterTrendOk || earlyWhaleIgnition;
     const coreTrendOk = h1Aligned && smart200 && candleOk;
     const isOver = isBuy ? (rVal5 >= 74 || rVal15 >= 76) : (rVal5 <= 26 || rVal15 <= 24);
-    const isWait = isR && (isSideway || !coreTrendOk || session.name === 'GIAO PHIÊN');
+    const isWait = isR && ((isSideway && !earlyWhaleIgnition) || !coreTrendOk || session.name === 'GIAO PHIÊN');
 
-    const isCounter200 = counterTrendOk && !(isBuy === above200_15);
-    const conf = Math.max(40, Math.min((isR ? 48 : 52) + (coreTrendOk ? 14 : -6) + (isBreakout ? 8 : 0) + (hasShelf ? 5 : 0) + (okDxy && dxyDir ? 6 : (dxyDir ? -5 : 0)) + (okVwap ? 4 : -3) + (nearPool ? -4 : 2) + (up5 === up15 ? 5 : 0) + (dowOk ? 5 : -3) + (whale15 ? 4 : 0) + (whale60 ? 4 : 0) + (okMacd ? 4 : -3) + (pat ? 4 : 0) + (isBuy === up4h ? 4 : 0) + (isSideway ? -12 : 4) + (isOver ? -4 : 0) + (isCounter200 ? -4 : 0), 96));
+    const isCounter200 = (counterTrendOk || earlyWhaleIgnition) && !(isBuy === above200_15);
+    const conf = Math.max(40, Math.min((isR ? 48 : 52) + (coreTrendOk ? 14 : -6) + (isBreakout ? 8 : 0) + (earlyWhaleIgnition ? 7 : 0) + (hasShelf ? 5 : 0) + (okDxy && dxyDir ? 6 : (dxyDir ? -5 : 0)) + (okVwap ? 4 : -3) + (nearPool ? -4 : 2) + (up5 === isBuy ? 5 : 0) + (dowOk ? 5 : -3) + (whale15 ? 4 : 0) + (whale60 ? 4 : 0) + (okMacd ? 4 : -3) + (pat ? 4 : 0) + (isBuy === up4h ? 4 : 0) + (isSideway && !earlyWhaleIgnition ? -12 : 4) + (isOver ? -4 : 0) + (isCounter200 ? -4 : 0), 96));
 
-    const ema20_15 = ema(c15, 20);
     const isStretched = Math.abs(pr - ema20_15) > a15 * 1.8 && !hasShelf;
     const dec = 2;
     const baseAtr = a15 * 0.72 * session.atrMult;
-    const pull = (isOver || isStretched || up5 !== up15) ? 0.85 : 0.35;
+    const pull = (isOver || isStretched || up5 !== isBuy) ? 0.85 : 0.35;
     const anchor = hasShelf ? (isBuy ? lastM15.low + baseAtr * 0.2 : lastM15.high - baseAtr * 0.2) : (isStretched ? ((pr + ema20_15) / 2) : pr);
 
     const e1 = +(isBuy ? anchor - baseAtr * pull : anchor - baseAtr * 0.12).toFixed(dec);
@@ -221,7 +233,6 @@ async function runAnalysis(isR) {
     const sl = +(isBuy ? e1 - baseAtr * 2.2 : e2 + baseAtr * 2.2).toFixed(dec);
     const risk = Math.abs(mid - sl);
 
-    // Kẹp trần TP1 trước tường EMA200 khi đánh sóng hồi dưới EMA200, giữ nguyên TP2/TP3 cho trường hợp breakout gồng xa
     let rawT1 = isBuy ? mid + risk * 1.1 * session.tpMult : mid - risk * 1.1 * session.tpMult;
     if (isCounter200) {
         const safeCap = isBuy ? (ema200_15 - a15 * 0.2) : (ema200_15 + a15 * 0.2);
@@ -234,9 +245,9 @@ async function runAnalysis(isR) {
     const t3 = +(isBuy ? mid + risk * 2.6 * session.tpMult : mid - risk * 2.6 * session.tpMult).toFixed(dec);
     const rr = risk > 0 ? (Math.abs(t2 - mid) / risk).toFixed(1) : '1.8';
     const okH4 = (isBuy && up4h) || (!isBuy && !up4h);
-    const strongMomentum = okMacd && mc15.growing && adxVal15 >= 25 && (up5 === up15) && h1Aligned;
+    const strongMomentum = okMacd && mc15.growing && adxVal15 >= 25 && (up5 === isBuy) && h1Aligned;
 
-    const statusNote = isSideway
+    const statusNote = (isSideway && !earlyWhaleIgnition)
         ? 'CẢNH BÁO SIDEWAY (ADX M15: ' + adxVal15 + ' < ' + minAdx + '): Biên độ yếu, dễ quét 2 đầu — CHỜ.'
         : (!smart200
             ? 'CẢNH BÁO EMA 200: Giá ngược xu hướng lớn EMA200 & chưa đủ dư địa 1.5 ATR.'
@@ -244,15 +255,17 @@ async function runAnalysis(isR) {
                 ? 'CHỜ NẾN XÁC NHẬN M15: Giá đang hồi ngược chiều lệnh — không vào đuổi.'
                 : (!h1Aligned
                     ? 'CHỜ ĐỒNG THUẬN M15-H1: Sóng trung hạn chưa cùng chiều.'
-                    : (isCounter200
-                        ? 'SÓNG HỒI 1.5 ATR DƯỚI EMA200 (Cách EMA200: ' + distTo200.toFixed(1) + ' giá): Đủ dư địa ăn TP1 trước cản chiều ' + (isBuy ? 'MUA.' : 'BÁN.')
-                        : (isStretched
-                            ? 'XÁC NHẬN R-PRO (Đã lùi Entry sát EMA20 chống đuổi giá): Chiều ' + (isBuy ? 'MUA.' : 'BÁN.')
-                            : 'XÁC NHẬN FULL GIÁP (ADX ' + adxVal15 + ' + Nến M15 + EMA200): Đủ điều kiện chiều ' + (isBuy ? 'MUA.' : 'BÁN.'))))));
+                    : (earlyWhaleIgnition
+                        ? (isEarlyFlip ? 'ĐẢO CHIỀU CÁ MẬP SỚM (Phá EMA20 M15 + Volume đột biến + VWAP): Kích hoạt chiều ' : 'KÍCH HOẠT CHÂN SÓNG CÁ MẬP (Breakout + VWAP + RSI ' + rVal15 + '): Bắt sớm đầu sóng chiều ') + (isBuy ? 'MUA.' : 'BÁN.')
+                        : (isCounter200
+                            ? 'SÓNG HỒI 1.5 ATR DƯỚI EMA200 (Cách EMA200: ' + distTo200.toFixed(1) + ' giá): Đủ dư địa ăn TP1 trước cản chiều ' + (isBuy ? 'MUA.' : 'BÁN.')
+                            : (isStretched
+                                ? 'XÁC NHẬN R-PRO (Đã lùi Entry sát EMA20 chống đuổi giá): Chiều ' + (isBuy ? 'MUA.' : 'BÁN.')
+                                : 'XÁC NHẬN FULL GIÁP (ADX ' + adxVal15 + ' + Nến M15 + EMA200): Đủ điều kiện chiều ' + (isBuy ? 'MUA.' : 'BÁN.')))))));
 
     const macroNote = 'DXY H1: ' + (!dxyDir ? 'Ổn định' : (okDxy ? 'THUẬN CHIỀU (' + dxyDir + ')' : 'NGƯỢC CHIỀU (' + dxyDir + ')')) + ' | VWAP: ' + (okVwap ? 'ĐẠT' : 'LỆCH') + ' | Thanh khoản 24h: ' + (nearPool ? 'SÁT ĐỈNH/ĐÁY (Cẩn trọng quét râu).' : 'Thông thoáng.');
 
-        let tpStrategyTip = '';
+    let tpStrategyTip = '';
     if (isCounter200) {
         tpStrategyTip = strongMomentum
             ? 'DƯỚI EMA200 NHƯNG XUNG LƯỢNG MẠNH: Chốt chắc TP1 (' + t1 + ') trước EMA200 (' + ema200_15.toFixed(2) + '); nếu nến M15 phá vỡ & đóng cửa vượt EMA200 thì dời SL hòa vốn gồng tiếp TP2 (' + t2 + ') – TP3 (' + t3 + ').'
@@ -271,6 +284,7 @@ async function runAnalysis(isR) {
         'EMA200 M15: ' + ema200_15.toFixed(2) + ' (' + (smart200 ? 'ĐẠT' : 'CẢN') + ') | MACD M15: ' + (okMacd ? (mc15.growing ? 'TĂNG TỐC' : 'GIẢM TỐC') : 'LỆCH PHA') + (pat ? ' | Nến: ' + pat + '.' : '.'),
         'EMA Đa khung: M5 ' + (up5 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal5 + ') | M15 ' + (up15 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal15 + ') | H1 ' + (up1h ? 'TĂNG' : 'GIẢM') + ' | ' + tpStrategyTip
     ];
+
 
     return {
         symbol: 'XAUUSD',
