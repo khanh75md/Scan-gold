@@ -2,67 +2,13 @@ const express = require('express');
 const axios = require('axios');
 const cors = require('cors');
 const path = require('path');
-const fs = require('fs');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const DISCORD_WEBHOOK = process.env.DISCORD_WEBHOOK;
-
-// --- CẤU HÌNH TỰ ĐỘNG XÓA TIN NHẮN DISCORD SAU 24H ---
-const DELETE_QUEUE_FILE = path.join(process.cwd(), 'discord_delete_queue.json');
+const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL;
+const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-
-function loadDeleteQueue() {
-    try {
-        if (!fs.existsSync(DELETE_QUEUE_FILE)) return [];
-        return JSON.parse(fs.readFileSync(DELETE_QUEUE_FILE, 'utf8'));
-    } catch (e) {
-        return [];
-    }
-}
-
-function saveDeleteQueue(queue) {
-    try {
-        fs.writeFileSync(DELETE_QUEUE_FILE, JSON.stringify(queue, null, 2));
-    } catch (e) {
-        console.error('Lỗi lưu hàng đợi xóa Discord:', e.message);
-    }
-}
-
-async function cleanOldDiscordMessages() {
-    if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return;
-    const queue = loadDeleteQueue();
-    if (queue.length === 0) return;
-
-    const now = Date.now();
-    const remaining = [];
-    let changed = false;
-
-    for (const item of queue) {
-        if (now >= item.deleteAt) {
-            try {
-                await axios.delete(DISCORD_WEBHOOK + '/messages/' + item.messageId, { timeout: 5000 });
-                changed = true;
-            } catch (err) {
-                if (err.response && err.response.status === 404) {
-                    changed = true;
-                } else {
-                    remaining.push(item);
-                }
-            }
-        } else {
-            remaining.push(item);
-        }
-    }
-
-    if (changed) {
-        saveDeleteQueue(remaining);
-    }
-}
-
-cleanOldDiscordMessages();
-setInterval(cleanOldDiscordMessages, 5 * 60 * 1000);
-// ----------------------------------------------------
 
 app.use(cors());
 app.use(express.json());
@@ -75,8 +21,47 @@ function getTimeFullVN() {
     return now.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' · ' + now.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 }
 
+// --- CẤU HÌNH TỰ ĐỘNG XÓA TIN NHẮN DISCORD QUA UPSTASH REDIS ---
+async function redisCmd(args) {
+    if (!REDIS_URL || !REDIS_TOKEN) return null;
+    try {
+        const res = await axios.post(REDIS_URL, args, {
+            headers: { Authorization: 'Bearer ' + REDIS_TOKEN },
+            timeout: 4000
+        });
+        return res.data.result;
+    } catch (e) {
+        return null;
+    }
+}
+
+async function cleanOldDiscordMessages() {
+    if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0 || !REDIS_URL || !REDIS_TOKEN) return;
+    const list = await redisCmd(['LRANGE', 'discord_del_queue', '0', '-1']);
+    if (!Array.isArray(list) || list.length === 0) return;
+
+    const now = Date.now();
+    for (const raw of list) {
+        try {
+            const item = JSON.parse(raw);
+            if (now >= item.deleteAt) {
+                await axios.delete(DISCORD_WEBHOOK + '/messages/' + item.messageId, { timeout: 4000 })
+                    .catch(err => {
+                        if (!err.response || err.response.status !== 404) throw err;
+                    });
+                await redisCmd(['LREM', 'discord_del_queue', '1', raw]);
+            }
+        } catch (e) {
+            // Bỏ qua nếu lỗi mạng tạm thời, lần gọi API sau sẽ thử xóa lại
+        }
+    }
+}
+// ----------------------------------------------------------------
+
 async function sendDiscordAlert(data, isCron) {
     try {
+        await cleanOldDiscordMessages();
+
         if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return { sent: false, reason: 'Chưa gắn link Webhook Discord' };
         if (data.isWait) return { sent: false, reason: 'Thị trường đang CHỜ' };
         if (isCron && data.confidence < 58) return { sent: false, reason: 'Độ tin cậy dưới 58%' };
@@ -98,15 +83,15 @@ async function sendDiscordAlert(data, isCron) {
 
         const postRes = await axios.post(DISCORD_WEBHOOK + '?wait=true', { username: 'Spidey Bot', content: msg });
         if (postRes && postRes.data && postRes.data.id) {
-            const queue = loadDeleteQueue();
-            queue.push({ messageId: postRes.data.id, deleteAt: now + ONE_DAY_MS });
-            saveDeleteQueue(queue);
+            const record = JSON.stringify({ messageId: postRes.data.id, deleteAt: now + ONE_DAY_MS });
+            await redisCmd(['RPUSH', 'discord_del_queue', record]);
         }
 
         await axios.patch(DISCORD_WEBHOOK, { name: 'SG|' + data.action + '|' + data.price + '|' + now }).catch(function() { return null; });
         return { sent: true };
     } catch (e) { return { sent: false, reason: e.message }; }
 }
+
 
 
 function getSessionInfoVN(isR) {
