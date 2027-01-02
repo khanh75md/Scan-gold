@@ -370,8 +370,25 @@ async function processAnalyze(req, res, forceR) {
         return res.status(200).json({
             status: 'WEEKEND_CLOSED',
             action: 'CHỜ',
+            strategy: 'THỊ TRƯỜNG NGHỈ CUỐI TUẦN',
+            time: getTimeFullVN(),
+            price: 0,
             confidence: 0,
-            message: 'Thị trường nghỉ cuối tuần (05:00 T7 – 05:00 T2 giờ VN). Tạm ngưng quét để tiết kiệm dung lượng.'
+            levels: {
+                entryLow: 0,
+                entryHigh: 0,
+                sl: 0,
+                tp1: 0,
+                tp2: 0,
+                tp3: 0,
+                rr: '0 : 0'
+            },
+            summary: 'Thị trường Vàng/Forex đóng cửa cuối tuần (05:00 T7 – 05:00 T2 giờ VN). Hệ thống tạm ngưng quét dữ liệu để tiết kiệm băng thông.',
+            reasons: [
+                'Thị trường nghỉ giao dịch cuối tuần (Thứ 7 & Chủ Nhật).',
+                'Tự động mở lại vào 05:00 sáng Thứ 2 (giờ VN).'
+            ],
+            cancelCondition: '—'
         });
     }
 
