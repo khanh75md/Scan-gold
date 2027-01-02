@@ -60,12 +60,12 @@ async function cleanOldDiscordMessages() {
 
 async function sendDiscordAlert(data, isCron) {
     try {
-        await cleanOldDiscordMessages();
 
         if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return { sent: false, reason: 'Chưa gắn link Webhook Discord' };
         if (data.isWait) return { sent: false, reason: 'Thị trường đang CHỜ' };
         if (isCron && data.confidence < 58) return { sent: false, reason: 'Độ tin cậy dưới 58%' };
-
+// Chỉ dọn tin cũ khi thị trường có sóng và chuẩn bị xử lý tín hiệu thật
+        await cleanOldDiscordMessages();
         const now = Date.now();
         const minStep = 6.0;
         const whInfo = await axios.get(DISCORD_WEBHOOK, { timeout: 4000 }).catch(function() { return null; });
