@@ -60,21 +60,24 @@ async function cleanOldDiscordMessages() {
 
 async function sendDiscordAlert(data, isCron) {
     try {
-
         if (!DISCORD_WEBHOOK || DISCORD_WEBHOOK.indexOf('http') !== 0) return { sent: false, reason: 'Chưa gắn link Webhook Discord' };
         if (data.isWait) return { sent: false, reason: 'Thị trường đang CHỜ' };
         if (isCron && data.confidence < 58) return { sent: false, reason: 'Độ tin cậy dưới 58%' };
-// Chỉ dọn tin cũ khi thị trường có sóng và chuẩn bị xử lý tín hiệu thật
+
         await cleanOldDiscordMessages();
+
         const now = Date.now();
-        const minStep = 6.0;
+        // Tự động tính khoảng cách khóa vùng giá theo 1.4x ATR M15 (Sàn 4.0 giá - Trần 15.0 giá)
+        const rawStep = data.atr15 ? (data.atr15 * 1.4) : 6.0;
+        const minStep = +Math.max(4.0, Math.min(rawStep, 15.0)).toFixed(2);
+
         const whInfo = await axios.get(DISCORD_WEBHOOK, { timeout: 4000 }).catch(function() { return null; });
         if (whInfo && whInfo.data && typeof whInfo.data.name === 'string' && whInfo.data.name.indexOf('SG|') === 0) {
             const parts = whInfo.data.name.split('|');
             const prevAct = parts.at(1), prevPr = parseFloat(parts.at(2)) || 0, prevTm = parseInt(parts.at(3)) || 0;
             const priceDiff = Math.abs(data.price - prevPr);
             if (prevAct === data.action && priceDiff < minStep && (now - prevTm) < 2 * 60 * 60 * 1000) {
-                return { sent: false, reason: 'Đã khóa vùng giá (' + prevPr + '), giá chưa đi xa (' + priceDiff.toFixed(2) + ' < ' + minStep + ')' };
+                return { sent: false, reason: 'Đã khóa vùng giá (' + prevPr + '), giá chưa đi xa (' + priceDiff.toFixed(2) + ' < ' + minStep + ' [1.4 ATR])' };
             }
         }
 
@@ -88,11 +91,9 @@ async function sendDiscordAlert(data, isCron) {
         }
 
         await axios.patch(DISCORD_WEBHOOK, { name: 'SG|' + data.action + '|' + data.price + '|' + now }).catch(function() { return null; });
-        return { sent: true };
+        return { sent: true, minStepUsed: minStep };
     } catch (e) { return { sent: false, reason: e.message }; }
 }
-
-
 
 function getSessionInfoVN(isR) {
     const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
@@ -334,8 +335,7 @@ async function runAnalysis(isR) {
         'EMA Đa khung: M5 ' + (up5 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal5 + ') | M15 ' + (up15 ? 'TĂNG' : 'GIẢM') + ' (RSI ' + rVal15 + ') | H1 ' + (up1h ? 'TĂNG' : 'GIẢM') + ' | ' + tpStrategyTip
     ];
 
-
-    return {
+        return {
         symbol: 'XAUUSD',
         action: isWait ? 'CHỜ' : (isBuy ? 'MUA' : 'BÁN'),
         trendDir: isBuy ? 'MUA' : 'BÁN',
@@ -343,6 +343,7 @@ async function runAnalysis(isR) {
         source: isR ? 'PHIÊN BẢN R • FULL SNIPER' : 'RADAR + SNIPER PRO',
         time: getTimeFullVN(),
         price: pr,
+        atr15: +a15.toFixed(2),
         decimals: dec,
         confidence: conf,
         levels: { entryLow: e1, entryHigh: e2, sl: sl, tp1: t1, tp2: t2, tp3: t3, rr: '1 : ' + rr },
