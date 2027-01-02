@@ -352,7 +352,29 @@ async function runAnalysis(isR) {
     };
 }
 
+// Hàm kiểm tra giờ nghỉ cuối tuần thị trường Vàng/Forex (05:00 sáng T7 -> 05:00 sáng T2 giờ VN)
+function isForexWeekendClosed() {
+    const now = new Date();
+    const utcDay = now.getUTCDay();   // 0 = Chủ Nhật, 5 = Thứ 6, 6 = Thứ 7
+    const utcHour = now.getUTCHours();
+
+    return (
+        (utcDay === 5 && utcHour >= 22) || // Sau 22:00 UTC Thứ 6 (05:00 sáng T7 giờ VN)
+        (utcDay === 6) ||                  // Cả ngày Thứ 7
+        (utcDay === 0 && utcHour < 22)     // Trước 22:00 UTC Chủ Nhật (05:00 sáng T2 giờ VN)
+    );
+}
+
 async function processAnalyze(req, res, forceR) {
+    if (isForexWeekendClosed()) {
+        return res.status(200).json({
+            status: 'WEEKEND_CLOSED',
+            action: 'CHỜ',
+            confidence: 0,
+            message: 'Thị trường nghỉ cuối tuần (05:00 T7 – 05:00 T2 giờ VN). Tạm ngưng quét để tiết kiệm dung lượng.'
+        });
+    }
+
     const isR = forceR || (req.body && req.body.mode === 'R');
     try {
         const result = await runAnalysis(isR);
@@ -367,6 +389,14 @@ app.post('/api/analyze', function(req, res) { return processAnalyze(req, res, fa
 app.post('/api/r-analyze', function(req, res) { return processAnalyze(req, res, true); });
 
 app.get('/api/cron', async function(req, res) {
+    if (isForexWeekendClosed()) {
+        return res.status(200).json({
+            ok: true,
+            skipped: true,
+            reason: 'WEEKEND_CLOSED (05:00 T7 - 05:00 T2 giờ VN)'
+        });
+    }
+
     try {
         const result = await runAnalysis(true);
         const dRes = await sendDiscordAlert(result, true);
@@ -388,4 +418,3 @@ app.get('/api/test-discord', async function(req, res) {
 
 if (require.main === module) app.listen(PORT);
 module.exports = app;
-
